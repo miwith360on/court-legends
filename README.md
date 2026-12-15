@@ -46,6 +46,20 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - Game state lives in Shiny `reactiveValues`; progress is saved with `saveRDS()`.
 - Gym difficulty was tuned by simulating hundreds of battles in R.
 
+## Player Stats screen
+
+`stats.R` adds a phone-friendly Player Stats screen: level, OVR, record, coins, XP, the four attributes with how much each has grown, badges, trainers beaten, gear, your squad and your rivals. It only reads your save.
+
+![Player Stats preview](docs/stats-preview.png)
+
+To add it to the game, put `stats.R` next to `app.R` and add three lines to `app.R`:
+
+1. After `library(shiny)`: `source("stats.R")`
+2. In the UI, next to your menu buttons: `stats_button()`
+3. In the server, after `rv <- reactiveValues(...)`: `stats_server(input, output, function() rv$player)`
+
+Tests: `Rscript tests/test_stats.R`
+
 ## Roadmap
 
 - 2v2 up to 5v5 using your squad
