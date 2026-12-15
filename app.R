@@ -1,5 +1,5 @@
 # ============================================================
-# Court Legends  v1.0  -  Recruiting and your squad
+# Court Legends  v1.8  -  Player Stats screen (built in Claude Duet)
 # Run in RStudio: open this file and click "Run App", or in the Console:
 #   shiny::runApp('C:/Users/Kqumo/Documents/court_legends_2')
 #
@@ -58,13 +58,14 @@ upgrade_save <- function(p) {
   p$badges <- p$badges %||% character(0)
   p$beaten <- p$beaten %||% character(0)
   p$bench  <- p$bench  %||% list()
+  if (is.null(p$moves_used)) p$moves_used <- list(Jumper = 0, Three = 0, Drive = 0)
   p
 }
 
 # ---- Squad -----------------------------------------------------
 # The active creature carries the coach's stuff (coins, gear, badges...).
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
-COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses")
+COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used")
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -116,6 +117,7 @@ make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "
   cpu$stamina     <- cpu$max_stamina
   cpu[[boost_stat]] <- cpu[[boost_stat]] + boost
   cpu$style       <- style
+  cpu$persona     <- pick_persona(style)
   cpu
 }
 
@@ -279,35 +281,248 @@ resolve_possession <- function(att, def, off_move, def_move) {
   c(out, list(att = att, def = def, msg = msg))
 }
 
-# CPU offense: rest when tired, otherwise its best-value shot.
-# "shooter" CPUs (Blacktop Gym) love the three ball.
-cpu_pick <- function(cpu, player) {
-  if (cpu$stamina < 25) return("Rest")
-  options <- setdiff(names(moves), "Rest")
-  affordable <- options[sapply(options, function(m) moves[[m]]$cost <= cpu$stamina)]
-  value <- sapply(affordable, function(m)
-    clamp(make_chance(cpu, player, moves[[m]])) * moves[[m]]$pts)
-  if (identical(cpu$style, "shooter") && "Three" %in% names(value)) {
-    value["Three"] <- value["Three"] + 0.35
-  }
-  if (identical(cpu$style, "speed") && "Drive" %in% names(value)) {
-    value["Drive"] <- value["Drive"] + 0.35
-  }
-  if (sig_ready(cpu) && sig_moves[[cpu$name]]$cost <= cpu$stamina) {
-    s <- sig_moves[[cpu$name]]
-    value["Sig"] <- clamp(make_chance(cpu, player, s)) * s$pts + 0.3
-  }
-  names(which.max(value))
+# ============================================================
+# ---- Rivals (a small Nemesis system) ------------------------
+# A trainer who beats you (or almost loses to you) can start a rivalry.
+# Your rival remembers your record and your favorite move, shows up in the
+# tall grass, counters you, and gets stronger every time they win.
+# ============================================================
+RIVAL_ODDS   <- list(after_loss = 0.6, close_win = 0.35)
+RIVAL_EVERY  <- 40                         # about 1 in 40 grass steps
+RIVAL_TRAITS <- list(
+  Clutch   = list(stat = "shooting",    amt = 4,  desc = "hits big shots (+4 shooting)"),
+  Lockdown = list(stat = "defense",     amt = 4,  desc = "locks you up (+4 defense)"),
+  Jets     = list(stat = "speed",       amt = 4,  desc = "too quick (+4 speed)"),
+  Motor    = list(stat = "max_stamina", amt = 15, desc = "never gets tired (+15 stamina)")
+)
+COUNTER <- c(Jumper = "Contest", Three = "Contest", Drive = "Block")
+
+fav_move <- function(p) {
+  u <- unlist(p$moves_used %||% list())
+  if (!length(u) || max(u) < 5) return(NULL)   # needs a few games of data first
+  names(which.max(u))
 }
 
-# CPU defense: mixes it up so you can't read it
-# Speed teams gamble for steals a lot more.
-cpu_def_pick <- function(cpu) {
-  if (cpu$stamina < 20) return("Rest")
-  probs <- if (identical(cpu$style, "speed")) c(0.35, 0.20, 0.45) else c(0.5, 0.3, 0.2)
-  pick <- sample(c("Contest", "Block", "Steal"), 1, prob = probs)
-  if (def_moves[[pick]]$cost > cpu$stamina) "Contest" else pick
+new_rival <- function(name, kind, mood) {
+  list(name = name, kind = kind, mood = mood, bonus = 1, wins = 0, losses = 0,
+       streak = 0, traits = character(0), active = TRUE)
 }
+
+maybe_rival <- function(p, opponent, cpu, won) {
+  if (is.null(opponent) || (!is.null(p$rival) && isTRUE(p$rival$active))) return(p)
+  close <- won && p$stamina < 0.25 * p$max_stamina
+  chance <- if (!won) RIVAL_ODDS$after_loss else if (close) RIVAL_ODDS$close_win else 0
+  if (runif(1) >= chance) return(p)
+  p$rival <- new_rival(opponent, cpu$name, if (won) "salty" else "cocky")
+  if (won) p$rival$losses <- 1 else p$rival$wins <- 1
+  p
+}
+
+make_rival_cpu <- function(p) {
+  r <- p$rival
+  cpu <- make_cpu(p$level + r$bonus, kind = r$kind)
+  for (t in r$traits) { tr <- RIVAL_TRAITS[[t]]; cpu[[tr$stat]] <- cpu[[tr$stat]] + tr$amt }
+  cpu$stamina <- cpu$max_stamina
+  cpu$counter <- fav_move(p)
+  cpu
+}
+
+rival_trash <- function(p) {
+  r <- p$rival; fav <- fav_move(p)
+  rec <- sprintf("I'm %d-%d against you.", r$wins, r$losses)
+  line <- switch(r$mood,
+    cocky      = sample(c("Back for another L?", "You again? I already know how this goes.", "Hope you stretched."), 1),
+    salty      = sample(c("That last one was luck. Not tonight.", "I've been in the gym since you beat me.", "Run it back. Right now."), 1),
+    respectful = sample(c("Good to see you. Let's make it a classic.", "You've been getting better. So have I."), 1),
+    "Let's go.")
+  scout <- if (!is.null(fav)) sprintf(" Still leaning on that %s? I studied the tape.", fav) else ""
+  sprintf("%s: \"%s %s%s\"", r$name, line, rec, scout)
+}
+
+# After a rival game. Returns list(p, lines, recruit)
+rival_result <- function(p, cpu, won) {
+  r <- p$rival; lines <- character(0); recruit <- FALSE
+  if (won) {
+    r$losses <- r$losses + 1; r$streak <- r$streak + 1
+    r$bonus <- max(0, r$bonus - 1)
+    r$mood <- if (r$streak >= 2) "respectful" else "salty"
+    lines <- c(lines, sprintf("Rival %s drops to %d-%d against you. Streak: %d/3", r$name, r$wins, r$losses, r$streak))
+    if (r$streak >= 3) {
+      r$active <- FALSE; r$settled <- TRUE
+      p$xp <- p$xp + 150; p$coins <- p$coins + 100
+      lines <- c(lines, sprintf("RIVALRY SETTLED! %s: \"Alright... you got game. Respect.\" +150 XP, +100 coins", r$name))
+      if (length(p$bench) + 1 < SQUAD_MAX && runif(1) < 0.5) {
+        p$bench <- c(p$bench, list(to_recruit(cpu)))
+        recruit <- TRUE
+        lines <- c(lines, sprintf("%s's %s wants to run with you and joins your bench!", r$name, cpu$name))
+      }
+    }
+  } else {
+    r$wins <- r$wins + 1; r$streak <- 0; r$bonus <- r$bonus + 1; r$mood <- "cocky"
+    left <- setdiff(names(RIVAL_TRAITS), r$traits)
+    if (length(left)) {
+      t <- sample(left, 1); r$traits <- c(r$traits, t)
+      lines <- c(lines, sprintf("Rival %s levels up and learns %s: %s.", r$name, t, RIVAL_TRAITS[[t]]$desc))
+    } else lines <- c(lines, sprintf("Rival %s levels up again.", r$name))
+  }
+  p$rival <- r
+  list(p = p, lines = lines, recruit = recruit)
+}
+
+rival_card <- function(p) {
+  r <- p$rival
+  if (is.null(r)) return(div(class = "card", div(class = "who", "Rival file"),
+    div(class = "stats", "No rival yet. Lose to a trainer, or barely beat one, and they might never forget it.")))
+  fav <- fav_move(p)
+  div(class = "card", style = "border-color:#e05d5d",
+    div(class = "who", style = "color:#e05d5d", if (isTRUE(r$settled)) "Rival file - settled" else "Rival file"),
+    h3(sprintf("%s (%s)", r$name, r$kind)),
+    div(class = "stats", sprintf("Their record vs you: %d-%d | Mood: %s | Your win streak: %d/3", r$wins, r$losses, r$mood, r$streak)),
+    div(class = "stats", sprintf("Level edge: +%d | Traits: %s", r$bonus,
+        if (length(r$traits)) paste(sprintf("%s (%s)", r$traits, sapply(r$traits, function(t) RIVAL_TRAITS[[t]]$desc)), collapse = ", ") else "none yet")),
+    div(class = "stats", sprintf("What they know about you: %s", if (is.null(fav)) "not much yet"
+        else sprintf("you love the %s, so they'll %s it", fav, tolower(COUNTER[[fav]])))),
+    if (!isTRUE(r$settled)) div(class = "stats", "They show up in the tall grass when you least expect it."))
+}
+
+# CPU offense: rest when tired, otherwise its best-value shot.
+# "shooter" CPUs (Blacktop Gym) love the three ball.
+# ============================================================
+# ---- Smarter AI ---------------------------------------------
+# Every opponent has a personality, reads the score, and watches
+# what you keep doing this game. ctx (optional) is the game
+# situation: list(my, opp, target, read) where read counts the
+# choices the other side has made so far this game.
+# ============================================================
+PERSONAS <- list(
+  Gunner  = list(desc = "lives behind the arc",           temp = 0.25, read = 0.5, three = 0.35, drive = 0,    rest = 25, steal = 0),
+  Slasher = list(desc = "attacks the rim all game",       temp = 0.25, read = 0.5, three = 0,    drive = 0.35, rest = 25, steal = 0.05),
+  Grinder = list(desc = "studies your habits",            temp = 0.12, read = 1.0, three = 0,    drive = 0,    rest = 35, steal = 0),
+  Clutch  = list(desc = "saves the big stuff for crunch", temp = 0.15, read = 0.6, three = 0.05, drive = 0.05, rest = 25, steal = 0),
+  Hothead = list(desc = "plays wild and gambles",         temp = 0.55, read = 0.2, three = 0.15, drive = 0.1,  rest = 15, steal = 0.25)
+)
+pick_persona <- function(style = NULL) {
+  if (identical(style, "shooter")) return("Gunner")
+  if (identical(style, "speed")) return("Slasher")
+  sample(names(PERSONAS), 1, prob = c(0.2, 0.2, 0.25, 0.2, 0.15))
+}
+persona_of <- function(cr) PERSONAS[[cr$persona %||% "Grinder"]]
+persona_line <- function(cr) {
+  if (is.null(cr$persona)) return(NULL)
+  sprintf("Scouting report: %s plays like a %s (%s).", cr$name, cr$persona, persona_of(cr)$desc)
+}
+
+# pick from a named score vector: low temp = nearly always the best, high temp = wild
+soft_pick <- function(value, temp) {
+  if (length(value) == 1) return(names(value))
+  w <- exp((value - max(value)) / max(temp, 0.01))
+  sample(names(value), 1, prob = w)
+}
+share <- function(read, keys) {
+  tot <- sum(unlist(read %||% list()))
+  if (tot < 3) return(0)
+  sum(unlist(read[keys]), na.rm = TRUE) / tot
+}
+
+cpu_pick <- function(cpu, player, ctx = NULL) {
+  ps    <- persona_of(cpu)
+  my    <- ctx$my %||% cpu$points %||% 0
+  opp   <- ctx$opp %||% player$points %||% 0
+  tgt   <- ctx$target %||% 11
+  need  <- tgt - my; their_need <- tgt - opp
+  crunch <- min(need, their_need) <= 4
+  think <- NULL
+
+  if (cpu$stamina < ps$rest && !(crunch && cpu$stamina >= moves$Jumper$cost)) {
+    out <- "Rest"; attr(out, "think") <- NULL; return(out)
+  }
+  options <- setdiff(names(moves), "Rest")
+  affordable <- options[sapply(options, function(m) moves[[m]]$cost <= cpu$stamina)]
+  if (!length(affordable)) return("Rest")
+  chance <- sapply(affordable, function(m) clamp(make_chance(cpu, player, moves[[m]])))
+  value  <- chance * sapply(affordable, function(m) moves[[m]]$pts)
+
+  # personality
+  if ("Three" %in% names(value)) value["Three"] <- value["Three"] + ps$three
+  if ("Drive" %in% names(value)) value["Drive"] <- value["Drive"] + ps$drive
+  if (identical(cpu$style, "shooter") && "Three" %in% names(value)) value["Three"] <- value["Three"] + 0.1
+  if (identical(cpu$style, "speed") && "Drive" %in% names(value)) value["Drive"] <- value["Drive"] + 0.1
+
+  # read the defense: what have you been doing on D this game?
+  c_sh <- share(ctx$read, "Contest"); b_sh <- share(ctx$read, "Block"); s_sh <- share(ctx$read, "Steal")
+  if (c_sh > 0.45 && "Drive" %in% names(value)) {
+    value["Drive"] <- value["Drive"] + 0.45 * ps$read
+    value[intersect(c("Jumper", "Three"), names(value))] <- value[intersect(c("Jumper", "Three"), names(value))] - 0.15 * ps$read
+    if (ps$read >= 0.6) think <- sprintf("%s noticed you contest everything, so they're attacking the rim.", cpu$name)
+  } else if ((b_sh + s_sh) > 0.5) {
+    if ("Drive" %in% names(value)) value["Drive"] <- value["Drive"] - 0.4 * ps$read
+    if ("Jumper" %in% names(value)) value["Jumper"] <- value["Jumper"] + 0.2 * ps$read
+    if (ps$read >= 0.6) think <- sprintf("%s saw you jumping the drive, so they're pulling up instead.", cpu$name)
+  }
+
+  # the score: go for the win, or protect a lead
+  if (crunch) {
+    for (m in names(value)) if (moves[[m]]$pts >= need) value[m] <- value[m] + 0.4 * chance[m]
+    if (my < opp && "Three" %in% names(value)) {
+      value["Three"] <- value["Three"] + 0.35
+      think <- sprintf("%s is down %d late and hunting a three!", cpu$name, opp - my)
+    } else if (my > opp) {
+      value <- value + 0.4 * chance[names(value)]
+    }
+  }
+
+  # signature: most save it for crunch time; hotheads fire it right away
+  if (sig_ready(cpu) && sig_moves[[cpu$name]]$cost <= cpu$stamina) {
+    sm <- sig_moves[[cpu$name]]
+    sv <- clamp(make_chance(cpu, player, sm)) * sm$pts
+    if (identical(cpu$persona, "Hothead")) {
+      value["Sig"] <- sv + 0.3
+    } else if (crunch || their_need <= 6) {
+      value["Sig"] <- sv + if (identical(cpu$persona, "Clutch")) 0.9 else 0.5
+    }
+  }
+  out <- soft_pick(value, ps$temp)
+  # only narrate a plan the pick actually follows
+  if (!is.null(think)) {
+    fits <- (grepl("attacking the rim", think) && out == "Drive") ||
+            (grepl("pulling up", think) && out == "Jumper") ||
+            (grepl("hunting a three", think) && out == "Three")
+    if (!fits) think <- NULL
+  }
+  if (out == "Sig") think <- sprintf("%s was saving %s for this moment...", cpu$name, sig_moves[[cpu$name]]$name)
+  attr(out, "think") <- think
+  out
+}
+
+cpu_def_pick <- function(cpu, ctx = NULL) {
+  ps <- persona_of(cpu)
+  if (cpu$stamina < 20) return("Rest")
+  if (!is.null(cpu$counter) && runif(1) < 0.55) {      # rivals play the scouting report
+    pick <- COUNTER[[cpu$counter]]
+    if (def_moves[[pick]]$cost <= cpu$stamina) return(pick)
+  }
+  # base mix, then lean toward the counter of what you've been doing this game
+  w <- c(Contest = 0.5, Block = 0.3, Steal = 0.2)
+  if (identical(cpu$style, "speed")) w <- c(Contest = 0.35, Block = 0.20, Steal = 0.45)
+  w["Steal"] <- w["Steal"] + ps$steal
+  think <- NULL
+  j_sh <- share(ctx$read, c("Jumper", "Three", "Sig")); d_sh <- share(ctx$read, "Drive")
+  if (j_sh > 0.55) {
+    w["Contest"] <- w["Contest"] + 0.8 * ps$read
+    if (ps$read >= 0.6 && runif(1) < 0.5) think <- sprintf("%s has seen enough jumpers and is closing out hard.", cpu$name)
+  } else if (d_sh > 0.5) {
+    w["Block"] <- w["Block"] + 0.6 * ps$read; w["Steal"] <- w["Steal"] + 0.2 * ps$read
+    if (ps$read >= 0.6 && runif(1) < 0.5) think <- sprintf("%s is sitting on your drive.", cpu$name)
+  }
+  # late game: if a three would beat them, run you off the line
+  my <- ctx$my %||% 0; opp <- ctx$opp %||% 0; tgt <- ctx$target %||% 11
+  if (tgt - opp <= 3) w["Contest"] <- w["Contest"] + 0.5
+  pick <- sample(names(w), 1, prob = pmax(w, 0.01))
+  if (def_moves[[pick]]$cost > cpu$stamina) pick <- "Contest"
+  attr(pick, "think") <- think
+  pick
+}
+
 
 # ---- End of battle: training, XP, level-ups -----------------
 finish_battle <- function(p, cpu, won) {
@@ -344,10 +559,134 @@ finish_battle <- function(p, cpu, won) {
   list(player = p, lines = lines)
 }
 
-save_game <- function(p) try(saveRDS(p, SAVE_FILE), silent = TRUE)
-load_game <- function() {
-  if (!file.exists(SAVE_FILE)) return(NULL)
-  upgrade_save(tryCatch(readRDS(SAVE_FILE), error = function(e) NULL))
+# Saving: on your own computer the save goes to a file in this folder.
+# Online (shinyapps.io etc.) every player gets their own save, kept in their
+# own browser, so phones and other players never overwrite each other.
+IS_HOSTED <- identical(Sys.getenv("R_CONFIG_ACTIVE"), "shinyapps") || nzchar(Sys.getenv("SHINY_PORT"))
+
+N_SLOTS <- 3
+# Slot 1 keeps the original file name, so older saves land in slot 1
+slot_file <- function(i) if (i == 1) SAVE_FILE else sprintf("court_legends_save_%d.rds", i)
+
+cur_slot <- function() {
+  session <- shiny::getDefaultReactiveDomain()
+  if (is.null(session)) 1 else (session$userData$slot %||% 1)
+}
+
+save_game <- function(p, slot = cur_slot()) {
+  if (is.null(p)) return(invisible())
+  p$saved_at <- as.numeric(Sys.time())
+  session <- shiny::getDefaultReactiveDomain()
+  if (!is.null(session) && is.function(session$userData$where)) p$where <- session$userData$where()
+  if (!IS_HOSTED) try(saveRDS(p, slot_file(slot)), silent = TRUE)
+  if (!is.null(session)) {
+    try(session$sendCustomMessage("cl_save", list(slot = slot, data = as.character(jsonlite::serializeJSON(p)))), silent = TRUE)
+    if (is.function(session$userData$on_save)) session$userData$on_save(slot, p)
+    if (is.function(session$userData$cloud_push)) session$userData$cloud_push(slot, p)
+    try(session$sendCustomMessage("cl_saved", 1), silent = TRUE)
+  }
+  invisible(p)
+}
+load_slot_file <- function(i) {
+  f <- slot_file(i)
+  if (!file.exists(f)) return(NULL)
+  upgrade_save(tryCatch(readRDS(f), error = function(e) NULL))
+}
+clear_slot <- function(slot = cur_slot()) {
+  if (!IS_HOSTED && file.exists(slot_file(slot))) file.remove(slot_file(slot))
+  session <- shiny::getDefaultReactiveDomain()
+  if (!is.null(session)) try(session$sendCustomMessage("cl_save", list(slot = slot, data = "")), silent = TRUE)
+}
+
+# A save is plain game data: lists, numbers and text only. Anything else is refused.
+safe_save <- function(x) {
+  ok <- function(v) {
+    if (is.list(v)) return(all(vapply(v, ok, logical(1))))
+    is.null(v) || is.numeric(v) || is.character(v) || is.logical(v)
+  }
+  is.list(x) && ok(x) && is.character(x$name) && x$name %in% names(species) && is.numeric(x$level)
+}
+decode_save_json <- function(js) {
+  p <- tryCatch(jsonlite::unserializeJSON(js), error = function(e) NULL)
+  if (!safe_save(p)) return(NULL)
+  upgrade_save(p)
+}
+
+# Save codes: the save, squeezed and turned into text you can copy to another device
+export_code <- function(p, keep_time = FALSE) {
+  if (!keep_time || is.null(p$saved_at)) p$saved_at <- as.numeric(Sys.time())
+  raw <- memCompress(charToRaw(as.character(jsonlite::serializeJSON(p))), "gzip")
+  paste0("CL1-", jsonlite::base64_enc(raw))
+}
+import_code <- function(code) {
+  code <- gsub("[[:space:]]", "", code %||% "")
+  if (!startsWith(code, "CL1-")) return(NULL)
+  js <- tryCatch(rawToChar(memDecompress(jsonlite::base64_dec(substring(code, 5)), "gzip")),
+                 error = function(e) NULL)
+  if (is.null(js) || nchar(js) > 2e6) return(NULL)
+  decode_save_json(js)
+}
+
+# ============================================================
+# ---- Cloud sync (Google Sheets) -----------------------------
+# Turns on when this folder has cl-cloud-url.txt holding the web app link
+# from the Apps Script in your "Court Legends Saves" sheet (see CLOUD_SCRIPT.txt).
+# Keep that link private and off GitHub. Each device picks the same sync code;
+# saves go up to the sheet and the newest copy wins when the game opens.
+# ============================================================
+CLOUD_URL_FILE <- "cl-cloud-url.txt"
+CLOUD_EVERY    <- 10   # seconds between uploads while you play
+
+cloud_url <- function() {
+  if (!file.exists(CLOUD_URL_FILE)) return(NULL)
+  x <- trimws(readLines(CLOUD_URL_FILE, warn = FALSE)[1])
+  if (grepl("^https://script\\.google\\.com/", x)) x else NULL
+}
+CLOUD_ON <- !is.null(cloud_url()) && requireNamespace("curl", quietly = TRUE)
+
+valid_sync_code <- function(x) is.character(x) && length(x) == 1 && grepl("^[A-Za-z0-9_-]{4,40}$", x)
+
+# One POST to the sheet's script; returns the parsed JSON reply
+cloud_call <- function(body) {
+  h <- curl::new_handle(followlocation = TRUE, timeout = 15)
+  curl::handle_setheaders(h, "Content-Type" = "text/plain")
+  curl::handle_setopt(h, postfields = as.character(jsonlite::toJSON(body, auto_unbox = TRUE, digits = NA)))
+  r <- curl::curl_fetch_memory(cloud_url(), handle = h)
+  if (r$status_code != 200) stop("cloud said ", r$status_code)
+  jsonlite::fromJSON(rawToChar(r$content), simplifyVector = FALSE)
+}
+
+# All slots for one sync code, as list(slot -> list(saved_at, code))
+cloud_read <- function(sync) {
+  rows <- cloud_call(list(action = "read", sync = sync))
+  out <- list()
+  for (r in rows) out[[as.character(r$slot)]] <- list(saved_at = as.numeric(r$saved_at), code = r$data)
+  out
+}
+
+cloud_write <- function(sync, slot, p) {
+  if (is.null(p$saved_at)) p$saved_at <- as.numeric(Sys.time())
+  res <- cloud_call(list(action = "write", sync = sync, slot = as.integer(slot),
+                         saved_at = p$saved_at, data = export_code(p, keep_time = TRUE)))
+  if (!isTRUE(res$ok)) stop("cloud write failed")
+  invisible(TRUE)
+}
+
+# Newest copy of each slot wins. Returns list(slots, push = slots to upload)
+merge_slots <- function(local, cloud) {
+  push <- integer(0)
+  for (i in seq_len(N_SLOTS)) {
+    lp <- local[[i]]; cl <- cloud[[as.character(i)]]
+    lt <- if (is.null(lp)) -Inf else (lp$saved_at %||% 0)
+    ct <- if (is.null(cl)) -Inf else (cl$saved_at %||% 0)
+    if (ct > lt + 0.5) {
+      cp <- import_code(cl$code)
+      if (!is.null(cp)) local[i] <- list(cp)
+    } else if (lt > ct + 0.5) {
+      push <- c(push, i)
+    }
+  }
+  list(slots = local, push = push)
 }
 
 # ---- Gear shop ----------------------------------------------
@@ -373,8 +712,14 @@ bar <- function(frac, color, height = 14) {
       div(class = "fill", style = sprintf("width:%d%%; background:%s;", pct, color)))
 }
 
-battle_card <- function(cr, label, target, show_items = FALSE) {
-  div(class = "card",
+# The most recent play, big and right above the buttons
+last_play <- function(log) {
+  if (!length(log)) return(NULL)
+  div(class = "lastplay", log[1])
+}
+
+battle_card <- function(cr, label, target, show_items = FALSE, ball = FALSE) {
+  div(class = paste("card bcard", if (ball) "has-ball"),
       div(class = "who", label),
       h3(sprintf("%s  Lv %d", cr$name, cr$level)),
       div(class = "stats",
@@ -488,6 +833,34 @@ h2, h3 { margin-top: 4px; }
 .shop-item .desc { color: #9aa4b2; font-size: 12px; }
 .shop-item .price { color: #ffd166; font-weight: 700; margin-right: 10px; }
 .coins { color: #ffd166; font-weight: 700; font-size: 16px; }
+.lastplay { background: #2d333d; border-left: 4px solid #ffd166; border-radius: 6px; padding: 8px 10px;
+            margin: 6px 0; font-size: 14px; color: #ffd166; font-weight: 700; }
+.bcard.has-ball { border-color: #ffd166; box-shadow: 0 0 0 2px #ffd16655; }
+.btn, .pad { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+@media (max-width: 700px) {
+  body { padding: 0 2px; }
+  h2 { font-size: 22px; margin: 6px 0; }
+  h3 { font-size: 18px; }
+  .card { padding: 10px 12px; margin-bottom: 10px; }
+  .town-status { font-size: 12px; }
+  .dialog { font-size: 14px; padding: 10px 12px; min-height: 56px; }
+  .pad-wrap { justify-content: center; gap: 34px; }
+  .cards-row { display: flex; flex-wrap: wrap; margin: 0 -3px; }
+  .cards-row > div { width: 50%; float: none; padding: 0 3px; }
+  .bcard { padding: 7px 9px; margin-bottom: 6px; border-width: 2px; }
+  .bcard h3 { font-size: 15px; margin: 2px 0; }
+  .bcard .who, .bcard .stats, .bcard .row-label { font-size: 11px; }
+  .bcard .bar { height: 8px !important; margin-bottom: 3px; }
+  .lastplay { font-size: 13px; }
+  .phase { font-size: 14px; }
+  .pad-grid { grid-template-columns: 62px 62px 62px; grid-template-rows: 58px 58px; gap: 6px; }
+  .pad { width: 62px; height: 58px; font-size: 20px; }
+  .pad-a { width: 76px; height: 76px; border-radius: 38px; font-size: 22px; }
+  .help { display: none; }
+  .btn { padding: 10px 12px; font-size: 14px; white-space: normal; max-width: 100%; text-align: left; }
+  .log { max-height: 180px; font-size: 12px; }
+  .result { font-size: 22px; }
+}
 "
 
 # ============================================================
@@ -501,6 +874,7 @@ h2, h3 { margin-top: 4px; }
 #   h/p/s/l/y    building doors
 #   E/U/B/R/O    exits to other areas
 #   N  Rookie Rae    1-6, X  trainers    n, m  people to talk to
+#   P  the Court Legends plaque (credits)
 # ============================================================
 TOWN <- c(
   "TTTTTTTTTTTTTTTTTTTT",
@@ -511,7 +885,7 @@ TOWN <- c(
   "T.SSSS...##.cccccc.T",
   "T.SSSS...##.cccccc.T",
   "T.SsSS...##.ccNccc.T",
-  "T........##.cccccc.T",
+  "T......P.##.cccccc.T",
   "T.LLLLL..##........T",
   "T.LLLLL..##..TTTTT.T",
   "T.LLlLL..##..TTTTT.T",
@@ -552,7 +926,7 @@ CITY <- c(
   "T.SSsSS..##.YYYYYY.T",
   "T........##.YYyYYY.T",
   "T.TT..m..##........T",
-  "T........##........T",
+  "T........##....D...T",
   "TTTTTTTTTRRTTTTTTTTT"
 )
 GYM <- c(
@@ -762,6 +1136,8 @@ NPCS <- list(
            text = "Old Head Otis: Here's a secret: beat a wild creature and it might join you if you ask. Back in my day we played D! Splash's team lives behind the arc. Contest everything and crash the boards when they miss."),
   m = list(name = "Kid Kev", jersey = "#3fb950", bg = "#c4c0b6",
            text = "Kid Kev: The Gear shop sells Gatorade. Clutch when you're gassed late in a game. And Speed Shoes are fire!"),
+  D = list(name = "The Bash Brothers", jersey = "#e07a12", bg = "#c4c0b6", duo = TRUE,
+           text = "The Bash Brothers: We only run twos. Come back when you've got a partner on your squad."),
   o = list(name = "Dock Dee", jersey = "#f28c28", bg = "#8fd07c",
            text = "Dock Dee: Welcome to Riverside! Blur won't even let you in the gym without a badge from Blacktop City."),
   q = list(name = "Coach Kim", jersey = "#d4537e", bg = "#8fd07c",
@@ -812,6 +1188,12 @@ render_map <- function(mk, pos) {
                           sprintf('<path d="M%g %g L%g %g M%g %g L%g %g" stroke="#8a8f96" stroke-width="1.5" shape-rendering="auto"/>',
                                   x0(j), y0(i), x0(j) + TS, y0(i) + TS, x0(j) + TS, y0(i), x0(j), y0(i) + TS))
     else if (ch == "N") rect(i, j, "#d9a066")
+    else if (ch == "P") c(rect(i, j, mp$ground),
+                          sprintf('<rect x="%g" y="%g" width="4" height="12" fill="#6b4a2b"/>', x0(j) + TS / 2 - 2, y0(i) + TS - 13),
+                          sprintf('<rect x="%g" y="%g" width="%g" height="%g" rx="2" fill="#c9a227" stroke="#6b4a2b" stroke-width="2"/>',
+                                  x0(j) + 3, y0(i) + 4, TS - 6, TS - 16),
+                          sprintf('<path d="M%g %g H%g M%g %g H%g" stroke="#6b4a2b" stroke-width="1.5"/>',
+                                  x0(j) + 8, y0(i) + 9, x0(j) + TS - 8, x0(j) + 8, y0(i) + 13, x0(j) + TS - 8))
     else if (ch %in% names(TRAINERS)) rect(i, j, TRAINERS[[ch]]$bg)
     else if (ch %in% names(NPCS)) rect(i, j, NPCS[[ch]]$bg)
     else if (ch %in% DOORS) {
@@ -904,32 +1286,721 @@ document.addEventListener('keydown', function(e) {
   Shiny.setInputValue('key', k, {priority: 'event'});
 });
 "
+# Browser save + touch controls (hold a direction to keep walking)
+mobile_js <- "
+function clKey(i) { return i == 1 ? 'court_legends_save' : 'court_legends_save_' + i; }
+$(document).on('shiny:connected', function() {
+  var out = {};
+  for (var i = 1; i <= 3; i++) { try { out['s' + i] = localStorage.getItem(clKey(i)) || ''; } catch (e) { out['s' + i] = ''; } }
+  out.tz = new Date().getTimezoneOffset();
+  try { out.sync = localStorage.getItem('court_legends_sync') || ''; } catch (e) { out.sync = ''; }
+  Shiny.setInputValue('ls_saves', out, {priority: 'event'});
+});
+Shiny.addCustomMessageHandler('cl_save', function(m) {
+  try { if (m.data) localStorage.setItem(clKey(m.slot), m.data); else localStorage.removeItem(clKey(m.slot)); } catch (e) {}
+});
+Shiny.addCustomMessageHandler('cl_saved', function(m) {
+  var el = document.getElementById('cl-saved');
+  if (!el) { el = document.createElement('div'); el.id = 'cl-saved'; el.innerText = '\u2713 Saved';
+    el.style.cssText = 'position:fixed;top:10px;right:12px;background:#3fb950;color:#0b2a12;font-weight:700;padding:4px 10px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .3s;z-index:9999;pointer-events:none;';
+    document.body.appendChild(el); }
+  el.style.opacity = 1; clearTimeout(el._t); el._t = setTimeout(function() { el.style.opacity = 0; }, 1200);
+});
+Shiny.addCustomMessageHandler('cl_sync', function(code) {
+  try { if (code) localStorage.setItem('court_legends_sync', code); else localStorage.removeItem('court_legends_sync'); } catch (e) {}
+});
+function clCopy(id) {
+  var el = document.getElementById(id); if (!el) return;
+  el.select();
+  try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); }
+  var b = document.getElementById(id + '_btn'); if (b) b.innerText = 'Copied!';
+}
+var clHold = null;
+function clSend(k) { Shiny.setInputValue('key', k, {priority: 'event'}); }
+$(document).on('pointerdown', '.pad[data-k]', function(e) {
+  e.preventDefault();
+  var k = $(this).data('k'); clSend(k);
+  clearInterval(clHold);
+  if (k !== 'a') clHold = setInterval(function() { clSend(k); }, 170);
+});
+$(document).on('pointerup pointerleave pointercancel', '.pad[data-k]', function() { clearInterval(clHold); });
+"
 pad_btn <- function(k, label) {
-  tags$button(class = "btn pad", label,
-              onclick = sprintf("Shiny.setInputValue('key','%s',{priority:'event'})", k))
+  tags$button(class = "btn pad", `data-k` = k, label)
 }
 
 # ---- UI -----------------------------------------------------
 ui <- fluidPage(
-  tags$head(tags$style(HTML(css)), tags$script(HTML(key_js))),
+  tags$head(tags$style(HTML(css)), tags$script(HTML(key_js)), tags$script(HTML(mobile_js)),
+            tags$meta(name = "apple-mobile-web-app-capable", content = "yes"),
+            tags$meta(name = "mobile-web-app-capable", content = "yes"),
+            tags$meta(name = "apple-mobile-web-app-title", content = "Court Legends"),
+            tags$meta(name = "apple-mobile-web-app-status-bar-style", content = "black"),
+            tags$meta(name = "theme-color", content = "#14161c"),
+            tags$title("Court Legends")),
   titlePanel("Court Legends"),
   uiOutput("screen")
 )
 
 # ---- Server -------------------------------------------------
+# ============================================================
+# ---- Credits screen -------------------------------------------
+# ============================================================
+CL_VERSION <- "1.8"
+CREDITS <- list(
+  list(head = "Created by",
+       lines = c("Qumonie \"Q\" Knox",
+                 "Game design, world, creatures, playtesting")),
+  list(head = "Coding partner",
+       lines = c("Claude, by Anthropic")),
+  list(head = "Starring",
+       lines = c("Blazehoop", "Dunkadon", "Swishtail",
+                 "Rimrattler", "Glasshog", "Zoomander")),
+  list(head = "Gym leaders",
+       lines = c("Splash  -  Blacktop Gym", "Blur  -  Riverside Gym")),
+  list(head = "Also featuring",
+       lines = c("Professor Hoops", "Rookie Rae",
+                 "Every streetballer from Rookie Town to Riverside")),
+  list(head = "Built with",
+       lines = "PACKAGES"),   # filled in from the packages this copy of the game uses
+  list(head = "Hosting and saves",
+       lines = c("shinyapps.io by Posit", "Cloud saves on Google Sheets")),
+  list(head = "Special thanks",
+       lines = c("Everyone who played it on the bus", "And you, for playing"))
+)
+
+# Packages credited if this copy of the game has them installed
+CREDIT_PACKAGES <- list(
+  list(pkg = "shiny",    who = "Posit"),
+  list(pkg = "jsonlite", who = "Jeroen Ooms"),
+  list(pkg = "curl",     who = "Jeroen Ooms")
+)
+
+credit_package_lines <- function() {
+  out <- sprintf("R %s.%s  -  R Core Team", R.version$major, R.version$minor)
+  for (p in CREDIT_PACKAGES) {
+    if (nzchar(system.file(package = p$pkg))) {
+      out <- c(out, sprintf("%s %s  -  %s", p$pkg,
+                            as.character(utils::packageVersion(p$pkg)), p$who))
+    }
+  }
+  out
+}
+
+credits_css <- "
+.modal-content:has(#cl_roll) { background: #14161c; color: #e8e8e8; border: 2px solid #f28c28; border-radius: 12px; }
+.modal-content:has(#cl_roll) .modal-footer { border-top: 1px solid #2d333d; }
+.cl-roll { position: relative; height: 420px; overflow: hidden; cursor: pointer;
+           text-align: center; font-family: 'Segoe UI', sans-serif;
+           -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+                   mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); }
+.cl-roll-inner { position: absolute; left: 0; right: 0; top: 0;
+                 animation: cl-roll-up 38s linear infinite; }
+.cl-roll.cl-still { overflow-y: auto; -webkit-mask-image: none; mask-image: none; }
+.cl-roll.cl-still .cl-roll-inner { position: static; animation: none; padding: 10px 0; }
+@keyframes cl-roll-up { from { transform: translateY(420px); } to { transform: translateY(-100%); } }
+.cl-title { font-size: 34px; font-weight: 800; letter-spacing: 3px; color: #f28c28; margin-top: 10px; }
+.cl-sub { color: #9aa4b2; font-size: 13px; margin-bottom: 26px; }
+.cl-block { margin: 0 0 26px 0; }
+.cl-head { color: #ffd166; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 6px; }
+.cl-line { color: #e8e8e8; font-size: 16px; line-height: 1.5; }
+.cl-line:first-of-type { font-weight: 700; }
+.cl-end { color: #f28c28; font-size: 22px; font-weight: 800; margin: 10px 0 40px 0; }
+.cl-plaque { height: 440px; background: linear-gradient(160deg, #3a2a12, #22180a); border: 4px solid #c9a227;
+             border-radius: 10px; box-shadow: inset 0 0 0 2px #6b4a2b, inset 0 0 24px #000a; padding: 6px 14px; }
+.cl-plaque .cl-title { color: #e8c35a; text-shadow: 0 2px 0 #000; }
+.cl-plaque .cl-head { color: #c9a227; }
+.cl-plaque .cl-line { color: #f3e3b0; }
+.cl-plaque .cl-end { color: #e8c35a; }
+.cl-hint { color: #9aa4b2; font-size: 11px; text-align: center; margin-top: 6px; }
+@media (max-width: 700px) {
+  .cl-roll { height: 60vh; }
+  .cl-title { font-size: 28px; }
+  .cl-line { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cl-roll { overflow-y: auto; -webkit-mask-image: none; mask-image: none; }
+  .cl-roll-inner { position: static; animation: none; }
+}
+"
+
+credits_ui <- function() {
+  blocks <- lapply(CREDITS, function(b) {
+    lines <- if (identical(b$lines, "PACKAGES")) credit_package_lines() else b$lines
+    div(class = "cl-block",
+        div(class = "cl-head", b$head),
+        lapply(lines, function(l) div(class = "cl-line", l)))
+  })
+  version <- if (exists("CL_VERSION")) paste0("Version ", get("CL_VERSION")) else NULL
+  tagList(
+    tags$style(HTML(credits_css)),
+    div(class = "cl-roll cl-still cl-plaque", id = "cl_roll",
+        div(class = "cl-roll-inner",
+            div(class = "cl-title", "COURT LEGENDS"),
+            div(class = "cl-sub", "A retro basketball RPG built entirely in R",
+                if (!is.null(version)) tags$br(), version),
+            blocks,
+            div(class = "cl-end", "Thanks for playing!"))),
+    div(class = "cl-hint", "Scroll to read the whole plaque")
+  )
+}
+
+credits_button <- function(label = "Credits") {
+  actionButton("credits", label, class = "btn-quiet")
+}
+
+show_credits <- function() {
+  showModal(modalDialog(credits_ui(), title = NULL, easyClose = TRUE,
+                        footer = modalButton("Back to the game")))
+}
+
+credits_server <- function(input) {
+  observeEvent(input$credits, show_credits())
+}
+
+# ============================================================
+# Court Legends  -  Player Stats screen
+#
+# Built by Claude Duet (Dec 15), pasted into app.R by Claude.
+# Original notes: drop this file next to app.R, then add three lines to app.R:
+#   1. Near the top, after library(shiny):    source("stats.R")
+#   2. In the UI, where the menu buttons are:   stats_button()
+#      (for example next to "Quick battle" on the hub screen)
+#   3. Inside server <- function(input, output, session) { ... },
+#      after rv <- reactiveValues(...):         stats_server(input, output, function() rv$player)
+#
+# Tapping "Player Stats" opens a phone-friendly stats screen for your
+# active creature: level and XP, record, coins, the four attributes
+# (with how much each has grown since you started), badges, trainers
+# beaten, gear, your squad, and your rivals if your save has them.
+# It only reads your save. It never changes it.
+# ============================================================
+
+
+# Where to look up the game's own objects (species, SHOP, TRAINERS...).
+# stats_server() points this at the game's server, so the lookups work
+# however app.R was loaded (RStudio, shinyapps.io, or source()).
+.st_env <- new.env()
+st_get <- function(name, mode = "any", ifnotfound = NULL) {
+  get0(name, envir = .st_env$where %||% environment(st_get), mode = mode, ifnotfound = ifnotfound)
+}
+
+# ---- Small helpers --------------------------------------------------------
+# Each one uses the game's own function when this copy of the game has it,
+# and a safe fallback when it doesn't, so a renamed helper never breaks the screen.
+
+st_num <- function(x, default = 0) {
+  if (is.null(x) || !length(x) || !is.numeric(x) || is.na(x[1])) default else x[1]
+}
+
+st_xp_needed <- function(level) {
+  f <- st_get("xp_needed", mode = "function")
+  if (is.null(f)) round(50 * level^1.5) else f(level)
+}
+
+st_train_need <- function(stat) {
+  f <- st_get("train_need", mode = "function")
+  if (is.null(f)) ceiling(10 * (stat / 50)^2) else f(stat)
+}
+
+st_ovr <- function(cr) {
+  f <- st_get("ovr", mode = "function")
+  if (is.null(f)) round(mean(c(st_num(cr$shooting), st_num(cr$speed), st_num(cr$defense))))
+  else f(cr)
+}
+
+# Starting stats for a creature's species (NULL if unknown)
+st_base <- function(name) {
+  sp <- st_get("species")
+  if (is.list(sp) && !is.null(name) && name %in% names(sp)) sp[[name]] else NULL
+}
+
+# What the coach's gear and badges add to the active creature
+st_bonus <- function(p) {
+  f <- st_get("coach_bonus", mode = "function")
+  out <- tryCatch(if (is.null(f)) NULL else f(p), error = function(e) NULL)
+  out %||% list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
+}
+
+st_gear_names <- function(p) {
+  shop <- st_get("SHOP")
+  g <- p$gear %||% character(0)
+  if (!length(g)) return(character(0))
+  vapply(g, function(x) {
+    if (is.list(shop) && !is.null(shop[[x]]$name)) shop[[x]]$name else as.character(x)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+st_all_badges <- function() {
+  tr <- st_get("TRAINERS")
+  if (!is.list(tr)) return(character(0))
+  unique(unlist(lapply(tr, function(t) t$badge)))
+}
+
+st_trainer_total <- function() {
+  tr <- st_get("TRAINERS")
+  if (is.list(tr)) length(tr) else NA
+}
+
+st_bar <- function(frac, color, height = 10, marker = NULL) {
+  pct <- round(100 * max(0, min(1, frac)))
+  div(class = "cls-bar", style = sprintf("height:%dpx;", height),
+      div(class = "cls-fill", style = sprintf("width:%d%%; background:%s;", pct, color)),
+      if (!is.null(marker))
+        div(class = "cls-mark", style = sprintf("left:%d%%;", round(100 * max(0, min(1, marker))))))
+}
+
+st_chips <- function(items, empty) {
+  if (!length(items)) return(div(class = "cls-muted", empty))
+  div(class = "cls-chips", lapply(items, function(x) span(class = "cls-chip", x)))
+}
+
+# ---- Sections -------------------------------------------------------------
+
+st_header <- function(p) {
+  lvl  <- st_num(p$level, 1)
+  need <- st_xp_needed(lvl)
+  xp   <- st_num(p$xp)
+  w <- st_num(p$wins); l <- st_num(p$losses); g <- w + l
+  winpct <- if (g > 0) sprintf("%d%%", round(100 * w / g)) else "No games"
+  div(class = "cls-card cls-head",
+      div(class = "cls-kicker", "Player stats"),
+      div(class = "cls-name", p$name %||% "Your creature"),
+      div(class = "cls-tiles",
+          div(class = "cls-tile", div(class = "cls-big", lvl),  div(class = "cls-lab", "Level")),
+          div(class = "cls-tile", div(class = "cls-big", st_ovr(p)), div(class = "cls-lab", "OVR")),
+          div(class = "cls-tile", div(class = "cls-big", sprintf("%d-%d", w, l)),
+              div(class = "cls-lab", sprintf("Record (%s)", winpct))),
+          div(class = "cls-tile", div(class = "cls-big cls-gold", st_num(p$coins)),
+              div(class = "cls-lab", "Coins"))),
+      div(class = "cls-row", span("XP to level ", lvl + 1), strong(sprintf("%d / %d", xp, need))),
+      st_bar(xp / need, "#ffd166", height = 12))
+}
+
+ST_ATTRS <- list(
+  list(key = "shooting",    label = "Shooting",    base = "shooting", train = "shooting", color = "#f28c28"),
+  list(key = "speed",       label = "Speed",       base = "speed",    train = "speed",    color = "#4dabf7"),
+  list(key = "defense",     label = "Defense",     base = "defense",  train = "defense",  color = "#7f77dd"),
+  list(key = "max_stamina", label = "Max stamina", base = "stamina",  train = "stamina",  color = "#3fb950")
+)
+
+st_attributes <- function(p) {
+  base  <- st_base(p$name)
+  bonus <- st_bonus(p)
+  vals  <- vapply(ST_ATTRS, function(a) st_num(p[[a$key]]), numeric(1))
+  # One shared scale, so the bars compare fairly with each other
+  top   <- max(100, ceiling(max(vals) / 10) * 10 + 10)
+  rows <- lapply(seq_along(ST_ATTRS), function(i) {
+    a   <- ST_ATTRS[[i]]
+    v   <- vals[i]
+    b0  <- if (!is.null(base)) st_num(base[[a$base]], NA) else NA
+    grow <- if (!is.na(b0)) v - b0 else NA
+    gear <- st_num(bonus[[a$key]])
+    # Stamina practice is measured against half of max stamina, like the game does
+    need <- st_train_need(if (a$key == "max_stamina") v / 2 else v)
+    prac <- st_num(p$train[[a$train]])
+    sub <- c(
+      if (!is.na(grow)) sprintf("%+d since you started", round(grow)),
+      if (gear != 0) sprintf("%+d from gear and badges", round(gear)),
+      sprintf("practice %d / %d to next +%d", round(prac), need, if (a$key == "max_stamina") 2 else 1))
+    div(class = "cls-attr",
+        div(class = "cls-row", span(a$label), strong(round(v))),
+        st_bar(v / top, a$color, marker = if (!is.na(b0)) b0 / top),
+        div(class = "cls-sub", paste(sub, collapse = "  |  ")))
+  })
+  div(class = "cls-card",
+      div(class = "cls-kicker", "Attributes"),
+      rows,
+      if (!is.null(base)) div(class = "cls-note", "The white tick marks where each stat started."))
+}
+
+st_progress <- function(p) {
+  all_b  <- st_all_badges()
+  have_b <- p$badges %||% character(0)
+  badge_items <- if (length(all_b)) {
+    lapply(all_b, function(b)
+      span(class = paste("cls-chip", if (b %in% have_b) "cls-on" else "cls-off"), b))
+  } else NULL
+  n_beat <- length(unique(p$beaten %||% character(0)))
+  n_tr   <- st_trainer_total()
+
+  sig <- st_get("sig_moves")[[p$name %||% ""]]
+  sig_lvl <- st_get("SIG_LEVEL", ifnotfound = NA)
+  sig_line <- if (!is.null(sig)) {
+    unlocked <- is.na(sig_lvl) || st_num(p$level, 1) >= sig_lvl
+    div(class = "cls-sig",
+        strong(sig$name), span(" | ", sig$desc %||% ""),
+        if (unlocked) span(class = "cls-ok", " (unlocked)")
+        else span(class = "cls-muted", sprintf(" (unlocks at Lv %d)", sig_lvl)))
+  }
+
+  div(class = "cls-card",
+      div(class = "cls-kicker", "Progress"),
+      div(class = "cls-row",
+          span("Badges"),
+          strong(if (length(all_b)) sprintf("%d / %d", sum(all_b %in% have_b), length(all_b))
+                 else length(have_b))),
+      if (!is.null(badge_items)) div(class = "cls-chips", badge_items)
+      else st_chips(have_b, "No badges yet"),
+      div(class = "cls-row",
+          span("Trainers beaten"),
+          strong(if (is.na(n_tr)) n_beat else sprintf("%d / %d", n_beat, n_tr))),
+      if (!is.na(n_tr) && n_tr > 0) st_bar(n_beat / n_tr, "#ff9f43", height = 8),
+      div(class = "cls-row", span("Gear"), strong(length(p$gear %||% character(0)))),
+      st_chips(st_gear_names(p), "No gear yet. The gear shop sells it."),
+      div(class = "cls-row", span("Gatorades"), strong(st_num(p$drinks))),
+      sig_line)
+}
+
+st_squad <- function(p) {
+  bench <- p$bench %||% list()
+  bench <- Filter(function(cr) is.list(cr) && !is.null(cr$name), bench)
+  sq_max <- st_get("SQUAD_MAX", ifnotfound = NA)
+  title <- if (is.na(sq_max)) sprintf("Squad (%d)", length(bench) + 1)
+           else sprintf("Squad (%d / %d)", length(bench) + 1, sq_max)
+  row <- function(cr, active = FALSE) {
+    div(class = paste("cls-mate", if (active) "cls-active"),
+        div(class = "cls-row",
+            span(strong(cr$name), if (active) span(class = "cls-tag", "Active")),
+            span(sprintf("Lv %d | OVR %d", st_num(cr$level, 1), st_ovr(cr)))),
+        div(class = "cls-sub", sprintf("SHT %d  |  SPD %d  |  DEF %d  |  STA %d",
+                                       round(st_num(cr$shooting)), round(st_num(cr$speed)),
+                                       round(st_num(cr$defense)), round(st_num(cr$max_stamina)))))
+  }
+  div(class = "cls-card",
+      div(class = "cls-kicker", title),
+      row(p, active = TRUE),
+      lapply(bench, row),
+      if (!length(bench)) div(class = "cls-muted", "Beat a wild creature and ask it to join to grow your squad."))
+}
+
+# Rivals: only shown when the save has them. Reads common field names and
+# shows whichever ones are there, so it works with different rival setups.
+st_rivals <- function(p) {
+  rv <- p$rivals %||% p$rival %||% p$nemesis
+  if (is.null(rv) || !length(rv)) return(NULL)
+  if (is.data.frame(rv)) rv <- lapply(seq_len(nrow(rv)), function(i) as.list(rv[i, , drop = FALSE]))
+  else if (is.list(rv) && !is.null(rv$name)) rv <- list(rv)   # a single rival
+  if (!is.list(rv)) return(NULL)
+  nm <- names(rv)
+  rows <- lapply(seq_along(rv), function(i) {
+    r <- rv[[i]]
+    if (!is.list(r)) return(NULL)
+    name <- as.character(r$name %||% (if (!is.null(nm) && nzchar(nm[i])) nm[i] else sprintf("Rival %d", i)))[1]
+    rw <- r$wins_vs_you %||% r$their_wins %||% r$wins
+    rl <- r$losses_vs_you %||% r$their_losses %||% r$losses
+    you_w <- r$your_wins %||% r$you_won %||% rl
+    you_l <- r$your_losses %||% r$you_lost %||% rw
+    facts <- c(
+      if (!is.null(r$level)) sprintf("Lv %d", round(st_num(r$level, 1))),
+      if (!is.null(r$creature) || !is.null(r$kind)) as.character(r$creature %||% r$kind)[1],
+      if (!is.null(you_w) && !is.null(you_l))
+        sprintf("You're %d-%d vs them", round(st_num(you_w)), round(st_num(you_l))),
+      if (!is.null(r$mood) || !is.null(r$status) || !is.null(r$attitude))
+        as.character(r$mood %||% r$status %||% r$attitude)[1],
+      if (!is.null(r$last_score)) paste("Last game", as.character(r$last_score)[1]))
+    div(class = "cls-mate",
+        div(class = "cls-row", strong(name)),
+        if (length(facts)) div(class = "cls-sub", paste(facts, collapse = "  |  ")))
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (!length(rows)) return(NULL)
+  div(class = "cls-card",
+      div(class = "cls-kicker", sprintf("Rivals (%d)", length(rows))),
+      rows)
+}
+
+stats_panel <- function(p) {
+  if (is.null(p)) {
+    return(div(class = "cls-card",
+               div(class = "cls-kicker", "Player stats"),
+               div(class = "cls-muted", "Pick your first creature in the coach lab to see your stats.")))
+  }
+  tagList(st_header(p), st_attributes(p), st_progress(p), st_squad(p), st_rivals(p))
+}
+
+# ---- Look -----------------------------------------------------------------
+stats_css <- "
+.modal-content:has(#cl_stats) { background: #14161c; color: #e8e8e8; border: 2px solid #f28c28; border-radius: 12px; }
+.modal-content:has(#cl_stats) .modal-body { padding: 12px; }
+.modal-content:has(#cl_stats) .modal-footer { border-top: 1px solid #2d333d; }
+@media (max-width: 600px) { .modal-dialog:has(#cl_stats) { margin: 8px auto; width: auto; } }
+#cl_stats { font-family: 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; }
+#cl_stats .cls-card { background: #1f232b; border: 1px solid #2d333d; border-radius: 12px;
+                      padding: 12px 14px; margin-bottom: 12px; }
+#cl_stats .cls-head { border: 2px solid #f28c28; }
+#cl_stats .cls-kicker { color: #f28c28; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .04em; }
+#cl_stats .cls-name { font-size: 24px; font-weight: 800; margin: 2px 0 10px 0; }
+#cl_stats .cls-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+@media (max-width: 480px) { #cl_stats .cls-tiles { grid-template-columns: repeat(2, 1fr); } }
+#cl_stats .cls-tile { background: #14161c; border-radius: 10px; padding: 8px 6px; text-align: center; }
+#cl_stats .cls-big { font-size: 22px; font-weight: 800; line-height: 1.1; }
+#cl_stats .cls-gold { color: #ffd166; }
+#cl_stats .cls-lab { color: #9aa4b2; font-size: 11px; margin-top: 2px; }
+#cl_stats .cls-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+                     font-size: 15px; margin-top: 8px; }
+#cl_stats .cls-bar { position: relative; background: #2d333d; border-radius: 6px; overflow: hidden; margin-top: 4px; }
+#cl_stats .cls-fill { height: 100%; }
+#cl_stats .cls-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; opacity: .85; }
+#cl_stats .cls-sub { color: #9aa4b2; font-size: 12px; margin-top: 3px; }
+#cl_stats .cls-note { color: #9aa4b2; font-size: 11px; margin-top: 10px; }
+#cl_stats .cls-attr { margin-bottom: 6px; }
+#cl_stats .cls-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#cl_stats .cls-chip { background: #2d333d; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+#cl_stats .cls-on { background: #ff9f43; color: #14161c; font-weight: 700; }
+#cl_stats .cls-off { color: #6b7280; }
+#cl_stats .cls-muted { color: #9aa4b2; font-size: 13px; margin-top: 6px; }
+#cl_stats .cls-sig { margin-top: 10px; font-size: 13px; color: #ffd166; }
+#cl_stats .cls-ok { color: #3fb950; }
+#cl_stats .cls-mate { border-top: 1px solid #2d333d; padding: 6px 0 8px 0; }
+#cl_stats .cls-kicker + .cls-mate { border-top: none; }
+#cl_stats .cls-row > span:last-child { white-space: nowrap; }
+#cl_stats .cls-active strong { color: #f28c28; }
+#cl_stats .cls-tag { background: #f28c28; color: #14161c; border-radius: 6px; font-size: 10px;
+                     font-weight: 800; padding: 1px 6px; margin-left: 6px; text-transform: uppercase; }
+"
+
+# ---- Button and server ----------------------------------------------------
+stats_button <- function(label = "Player Stats", class = NULL) {
+  tagList(
+    singleton(tags$head(tags$style(HTML(stats_css)))),
+    actionButton("cl_stats_open", label, class = class))
+}
+
+# get_player: a function that returns the player save, e.g. function() rv$player
+stats_server <- function(input, output, get_player) {
+  .st_env$where <- parent.frame()
+  output$cl_stats_body <- renderUI(stats_panel(get_player()))
+  observeEvent(input$cl_stats_open, {
+    showModal(modalDialog(
+      div(id = "cl_stats", uiOutput("cl_stats_body")),
+      title = NULL, easyClose = TRUE, size = "m",
+      footer = modalButton("Close")))
+  })
+}
+
 server <- function(input, output, session) {
-  saved <- load_game()
+  credits_server(input)
   rv <- reactiveValues(
-    stage   = "town",
+    stage   = "title",
     phase   = "offense",
-    player  = saved, cpu = NULL, opponent = NULL, opponent_id = NULL, target = 11,
+    player  = NULL, cpu = NULL, opponent = NULL, opponent_id = NULL, target = 11,
     log     = character(0), winner = NULL, summary = character(0),
     map     = "town", pos = START_POS, pending_trainer = NULL,
-    dialog  = if (is.null(saved))
-      "Welcome to Rookie Town! Head to the coach lab (bottom left) to pick your first creature. Use the arrow keys or WASD to walk."
-      else "Welcome back, coach! Rookie Rae is on the court if you want a game.",
-    dlg_action = NULL
+    dialog  = "", dlg_action = NULL,
+    slots   = if (IS_HOSTED) vector("list", N_SLOTS) else lapply(seq_len(N_SLOTS), load_slot_file),
+    tz      = 0, import_slot = NULL
   )
+  stats_server(input, output, function() rv$player)
+  # keep the title screen's slot list up to date whenever the game saves
+  session$userData$where <- function() list(map = isolate(rv$map), pos = as.numeric(isolate(rv$pos)))
+  session$userData$on_save <- function(slot, p) { sl <- isolate(rv$slots); sl[slot] <- list(p); rv$slots <- sl }
+
+  # Online: read this player's saves from their own browser
+  observeEvent(input$ls_saves, {
+    rv$tz <- as.numeric(input$ls_saves$tz %||% 0)
+    if (IS_HOSTED) {
+      rv$slots <- lapply(seq_len(N_SLOTS), function(i) {
+        js <- input$ls_saves[[paste0("s", i)]] %||% ""
+        if (nzchar(js)) decode_save_json(js) else NULL
+      })
+    }
+    sc <- if (IS_HOSTED) input$ls_saves$sync %||% "" else local_sync_code()
+    if (CLOUD_ON && valid_sync_code(sc)) cloud_connect(sc, quiet = TRUE)
+  }, once = TRUE)
+
+  # ---- Cloud sync ----
+  SYNC_FILE <- "cl-sync-code.txt"
+  local_sync_code <- function() if (!IS_HOSTED && file.exists(SYNC_FILE)) trimws(readLines(SYNC_FILE, warn = FALSE)[1]) else ""
+  rv$sync <- ""
+  rv$sync_msg <- ""
+  rv$push_msg <- ""
+  rv$sync_detail <- ""
+  last_push <- new.env(); last_push$t <- 0; last_push$pending <- NULL
+
+  remember_sync <- function(code) {
+    if (!IS_HOSTED) { if (nzchar(code)) writeLines(code, SYNC_FILE) else if (file.exists(SYNC_FILE)) file.remove(SYNC_FILE) }
+    session$sendCustomMessage("cl_sync", code)
+  }
+
+  clock <- function() format(as.POSIXct(as.numeric(Sys.time()) - isolate(rv$tz) * 60, origin = "1970-01-01", tz = "UTC"), "%I:%M %p")
+  do_push <- function(slot, p) {
+    err <- NULL
+    ok <- tryCatch({ cloud_write(isolate(rv$sync), slot, p); TRUE },
+                   error = function(e) { err <<- conditionMessage(e); message("cloud push failed: ", err); FALSE })
+    last_push$t <- as.numeric(Sys.time())
+    if (ok) last_push$pending <- NULL
+    rv$push_msg <- if (ok) sprintf("Last upload: Slot %d at %s", slot, clock())
+                   else sprintf("Upload failed (Slot %d): %s", slot, err)
+    ok
+  }
+
+  session$userData$cloud_push <- function(slot, p, force = FALSE) {
+    if (!CLOUD_ON || !nzchar(isolate(rv$sync))) return(invisible())
+    if (force || as.numeric(Sys.time()) - last_push$t >= CLOUD_EVERY) do_push(slot, p)
+    else last_push$pending <- list(slot = slot, p = p)
+  }
+
+  # a save that was held back by the 20s wait goes up as soon as the wait is over
+  observe({
+    invalidateLater(4000)
+    pd <- last_push$pending
+    if (!is.null(pd) && CLOUD_ON && nzchar(isolate(rv$sync)) &&
+        as.numeric(Sys.time()) - last_push$t >= CLOUD_EVERY) do_push(pd$slot, pd$p)
+  })
+
+  # anything not uploaded yet goes up when the game closes
+  session$onSessionEnded(function() {
+    pd <- last_push$pending
+    if (!is.null(pd) && CLOUD_ON && nzchar(isolate(rv$sync))) try(cloud_write(isolate(rv$sync), pd$slot, pd$p), silent = TRUE)
+  })
+
+  cloud_connect <- function(code, quiet = FALSE) {
+    cl <- tryCatch(cloud_read(code), error = function(e) { message("cloud read failed: ", conditionMessage(e)); NULL })
+    if (is.null(cl)) { rv$sync_msg <- "Couldn't reach the cloud right now. Your saves on this device still work."; return(FALSE) }
+    rv$sync <- code
+    m <- merge_slots(isolate(rv$slots), cl)
+    pulled <- 0
+    for (i in seq_len(N_SLOTS)) {
+      if (!identical(m$slots[[i]], isolate(rv$slots)[[i]]) && !is.null(m$slots[[i]])) {
+        pulled <- pulled + 1
+        p <- m$slots[[i]]
+        if (!IS_HOSTED) try(saveRDS(p, slot_file(i)), silent = TRUE)
+        session$sendCustomMessage("cl_save", list(slot = i, data = as.character(jsonlite::serializeJSON(p))))
+      }
+    }
+    stamp <- function(t) if (is.null(t) || !is.finite(t)) "-" else format(as.POSIXct(t - isolate(rv$tz) * 60, origin = "1970-01-01", tz = "UTC"), "%I:%M %p")
+    rv$sync_detail <- paste(vapply(seq_len(N_SLOTS), function(i) {
+      lt <- isolate(rv$slots)[[i]]$saved_at; ct <- cl[[as.character(i)]]$saved_at
+      sprintf("S%d here %s / cloud %s", i, stamp(lt), stamp(ct))
+    }, ""), collapse = " | ")
+    rv$slots <- m$slots
+    for (i in m$push) try(cloud_write(code, i, m$slots[[i]]), silent = TRUE)
+    last_push$t <- as.numeric(Sys.time())
+    rv$sync_msg <- if (pulled) sprintf("Synced! Pulled %d newer save%s from the cloud.", pulled, if (pulled > 1) "s" else "")
+                   else "Cloud sync is on. Everything's up to date."
+    TRUE
+  }
+
+  output$cloud_box <- renderUI({
+    if (!CLOUD_ON) return(NULL)
+    if (!nzchar(rv$sync)) {
+      return(div(class = "card", style = "border-color:#7f77dd",
+        div(class = "who", style = "color:#9d97ea", "Cloud sync"),
+        div(class = "stats", "Use the same sync code on your laptop and phone, and your saves follow you automatically. Treat it like a password."),
+        textInput("sync_code", NULL, placeholder = "Pick a sync code (4+ letters or numbers)"),
+        actionButton("sync_on", "Turn on cloud sync", class = "btn-def"),
+        if (nzchar(rv$sync_msg)) div(class = "stats", style = "margin-top:6px", rv$sync_msg)))
+    }
+    div(class = "card", style = "border-color:#3fb950",
+      div(class = "who", style = "color:#3fb950", "Cloud sync on"),
+      div(class = "stats", rv$sync_msg),
+      if (nzchar(rv$sync_detail)) div(class = "stats", style = "opacity:.7;font-size:12px", rv$sync_detail),
+      if (nzchar(rv$push_msg)) div(class = "stats", style = "opacity:.7;font-size:12px", rv$push_msg),
+      actionButton("sync_now", "Sync now", class = "btn-quiet"),
+      actionButton("sync_off", "Turn off on this device", class = "btn-quiet"))
+  })
+
+  observeEvent(input$sync_on, {
+    code <- trimws(input$sync_code %||% "")
+    if (!valid_sync_code(code)) { rv$sync_msg <- "Sync codes are 4 to 40 letters, numbers, dashes or underscores."; return() }
+    if (cloud_connect(code)) remember_sync(code)
+  })
+  observeEvent(input$sync_now, { if (nzchar(rv$sync)) cloud_connect(rv$sync) })
+  observeEvent(input$sync_off, { rv$sync <- ""; rv$sync_msg <- ""; remember_sync("") })
+
+  saved_label <- function(p) {
+    t <- p$saved_at
+    if (is.null(t) || !is.numeric(t)) return("")
+    when <- as.POSIXct(t - rv$tz * 60, origin = "1970-01-01", tz = "UTC")
+    paste0("Saved ", format(when, "%b %d, %I:%M %p"))
+  }
+
+  slot_card <- function(i, p) {
+    if (is.null(p)) {
+      return(div(class = "shop-item",
+        div(div(class = "name", sprintf("Slot %d", i)), div(class = "desc", "Empty")),
+        div(actionButton(paste0("slot_new_", i), "New game"),
+            actionButton(paste0("slot_imp_", i), "Import code", class = "btn-quiet"))))
+    }
+    div(class = "shop-item",
+      div(div(class = "name", sprintf("Slot %d:  %s  Lv %d", i, p$name, p$level)),
+          div(class = "desc", sprintf("Squad %d  |  Badges %d  |  Record %d-%d  |  %d coins",
+                                      length(p$bench) + 1, length(p$badges), p$wins, p$losses, p$coins)),
+          div(class = "desc", saved_label(p))),
+      div(actionButton(paste0("slot_go_", i), "Continue"),
+          actionButton(paste0("slot_imp_", i), "Import code", class = "btn-quiet")))
+  }
+
+  output$title_slots <- renderUI({
+    tagList(lapply(seq_len(N_SLOTS), function(i) slot_card(i, rv$slots[[i]])))
+  })
+
+  enter_world <- function(i, p) {
+    session$userData$slot <- i
+    rv$player <- p
+    rv$map <- "town"; rv$pos <- START_POS; rv$stage <- "town"
+    # put you back where you left off, if that spot is still valid
+    w <- p$where
+    if (!is.null(w) && is.character(w$map) && w$map %in% names(MAPS) && length(w$pos) == 2) {
+      M <- MAPS[[w$map]]$m
+      if (tile_at(w$pos, M) %in% c(".", "#", "c", "k", "w", "g", "=")) { rv$map <- w$map; rv$pos <- w$pos }
+    }
+    if (is.null(p)) say("Welcome to Rookie Town! Head to the coach lab (bottom left) to pick your first creature. Use the arrow keys or WASD to walk.")
+    else say(sprintf("Welcome back, coach! %s (Lv %d) is ready in %s.", p$name, p$level, MAPS[[rv$map]]$name))
+  }
+
+  lapply(seq_len(N_SLOTS), function(i) {
+    observeEvent(input[[paste0("slot_go_", i)]], { if (!is.null(rv$slots[[i]])) enter_world(i, rv$slots[[i]]) })
+    observeEvent(input[[paste0("slot_new_", i)]], { if (is.null(rv$slots[[i]])) enter_world(i, NULL) })
+    observeEvent(input[[paste0("slot_imp_", i)]], {
+      rv$import_slot <- i
+      showModal(modalDialog(
+        title = sprintf("Import a save into slot %d", i),
+        p("Paste a save code from your other device (it starts with CL1-).",
+          if (!is.null(rv$slots[[i]])) strong(" This replaces what's in this slot now.")),
+        textAreaInput("import_text", NULL, width = "100%", rows = 5),
+        uiOutput("import_msg"),
+        footer = tagList(modalButton("Cancel"), actionButton("do_import", "Load save")),
+        easyClose = TRUE))
+    })
+  })
+
+  observeEvent(input$do_import, {
+    i <- rv$import_slot %||% 1
+    p <- import_code(input$import_text)
+    if (is.null(p)) {
+      output$import_msg <- renderUI(div(style = "color:#ff6b6b; margin-top:6px",
+        "That code didn't work. Make sure you copied the whole thing."))
+      return()
+    }
+    removeModal()
+    session$userData$slot <- i
+    save_game(p, i)
+    enter_world(i, p)
+    say(sprintf("Save imported! %s (Lv %d) is ready.", p$name, p$level))
+  })
+
+  observeEvent(input$export_save, {
+    p <- rv$player
+    if (is.null(p)) return()
+    code <- export_code(p)
+    showModal(modalDialog(
+      title = "Your save code",
+      p("Copy this whole code, then open Court Legends on your other device and choose Import code on any slot."),
+      tags$textarea(id = "export_text", readonly = NA, rows = 6,
+                    style = "width:100%; font-family:Consolas,monospace; font-size:11px; color:#14161c;", code),
+      tags$button(id = "export_text_btn", class = "btn", onclick = "clCopy('export_text')", "Copy code"),
+      footer = modalButton("Done"), easyClose = TRUE))
+  })
+
+  observeEvent(input$to_title, {
+    if (!is.null(rv$player)) {
+      p <- save_game(rv$player)   # also refreshes the slot list and its time
+      if (CLOUD_ON && nzchar(rv$sync)) session$userData$cloud_push(cur_slot(), p, force = TRUE)
+    }
+    rv$stage <- "title"
+  })
 
   say <- function(text, action = NULL) {
     rv$dialog <- text
@@ -939,6 +2010,15 @@ server <- function(input, output, session) {
 
   # ---- Screens (re-drawn only when the stage changes) ----
   output$screen <- renderUI({
+    if (rv$stage == "title") {
+      return(div(class = "card",
+        div(class = "who", "Save slots"),
+        h3("Choose a save"),
+        uiOutput("title_slots"),
+        div(class = "stats", style = "margin-top:8px",
+            "Playing on another device? Open the Coach Center there, tap Export save, then use Import code here."),
+        br(), uiOutput("cloud_box")))
+    }
     if (rv$stage == "pick") {
       choices <- setNames(STARTERS, sapply(STARTERS, function(n) {
         s <- species[[n]]
@@ -957,10 +2037,9 @@ server <- function(input, output, session) {
         uiOutput("dialog"),
         div(class = "pad-wrap",
             div(class = "pad-grid",
-                div(), pad_btn("up", "\u25B2"), div(),
-                pad_btn("left", "\u25C0"), pad_btn("down", "\u25BC"), pad_btn("right", "\u25B6")),
-            tags$button(class = "btn pad pad-a", "A",
-                        onclick = "Shiny.setInputValue('key','a',{priority:'event'})"),
+                div(), pad_btn("up", "\u25B2\uFE0E"), div(),
+                pad_btn("left", "\u25C0\uFE0E"), pad_btn("down", "\u25BC\uFE0E"), pad_btn("right", "\u25B6\uFE0E")),
+            tags$button(class = "btn pad pad-a", `data-k` = "a", "A"),
             div(class = "help", "Arrow keys / WASD to walk", br(), "Space or A to talk"))
       )
 
@@ -969,8 +2048,20 @@ server <- function(input, output, session) {
         uiOutput("hub"),
         uiOutput("squad"),
         actionButton("find", "Quick battle"),
+        stats_button(),
+        uiOutput("duo_button"),
         actionButton("to_town", "Back to the map"),
-        actionButton("reset", "Start a new game", class = "btn-quiet")
+        actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
+        actionButton("to_title", "Switch save slot", class = "btn-quiet"),
+        actionButton("reset", "Erase this slot", class = "btn-quiet")
+      )
+
+    } else if (rv$stage == "duo") {
+      tagList(
+        uiOutput("duo_banner"),
+        uiOutput("duo_cards"),
+        uiOutput("duo_controls"),
+        div(class = "log", uiOutput("log"))
       )
 
     } else if (rv$stage == "shop") {
@@ -1019,6 +2110,7 @@ server <- function(input, output, session) {
     btns <- NULL
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
+                    duo = "Run the 2v2", duo_rematch = "Run it back",
                     shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", "Yes")
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
@@ -1049,8 +2141,18 @@ server <- function(input, output, session) {
 
   talk_to <- function(ch) {
     if (ch == "N") { talk_rae(); return(TRUE) }
+    if (ch == "P") { say("A golden plaque: \"COURT LEGENDS - created by Qumonie 'Q' Knox.\""); show_credits(); return(TRUE) }
     if (ch %in% names(TRAINERS)) { talk_trainer(ch); return(TRUE) }
-    if (ch %in% names(NPCS)) { say(NPCS[[ch]]$text); return(TRUE) }
+    if (ch %in% names(NPCS)) {
+      if (isTRUE(NPCS[[ch]]$duo) && !is.null(rv$player) && length(rv$player$bench) >= 1) {
+        if ("D" %in% rv$player$beaten) {
+          say("The Bash Brothers: Good run earlier! We're out here every day if you want another 2v2.", "duo_rematch")
+        } else {
+          say("The Bash Brothers: You and your partner want a 2v2? First to 21. Let's go!", "duo")
+        }
+      } else say(NPCS[[ch]]$text)
+      return(TRUE)
+    }
     FALSE
   }
 
@@ -1102,7 +2204,8 @@ server <- function(input, output, session) {
           else say(sprintf("Gear shop: Welcome in! You've got %d coins. Want to take a look?", rv$player$coins), "shop"),
       l = if (!has) say("Professor Hoops: Welcome, coach! Ready to pick your first creature?", "lab")
           else say(sprintf("Professor Hoops: Keep training! Level %d unlocks your signature move. Badges come from gym leaders.", SIG_LEVEL)),
-      g = if (runif(1) < 0.15) start_battle(NULL)
+      g = if (isTRUE(rv$player$rival$active) && runif(1) < 1 / RIVAL_EVERY) start_battle(rv$player$rival$name, rival = TRUE)
+          else if (runif(1) < 0.15) start_battle(NULL)
     )
   }
 
@@ -1126,7 +2229,13 @@ server <- function(input, output, session) {
     if (!(ch %in% WALKABLE)) return()
     prev <- rv$pos
     rv$pos <- np
+    old_map <- rv$map
     step_event(ch, np, prev)
+    if (!is.null(rv$player) && rv$stage == "town") {
+      n <- (session$userData$steps %||% 0) + 1
+      session$userData$steps <- n
+      if (rv$map != old_map || n %% 8 == 0) save_game(rv$player)
+    }
     if (rv$stage == "town" && is.null(rv$dlg_action)) check_trainers()
   })
 
@@ -1138,6 +2247,7 @@ server <- function(input, output, session) {
     if (act == "center") rv$stage <- "hub"
     if (act == "shop")   rv$stage <- "shop"
     if (act == "rae")    start_battle("Rookie Rae")
+    if (act %in% c("duo", "duo_rematch")) start_duo("The Bash Brothers", id = "D")
     if (act == "trainer" && !is.null(rv$pending_trainer)) {
       t <- rv$pending_trainer
       rv$pending_trainer <- NULL
@@ -1194,7 +2304,7 @@ server <- function(input, output, session) {
   })
 
   # ---- Hub ----
-  output$hub <- renderUI({ req(rv$player); hub_card(rv$player) })
+  output$hub <- renderUI({ req(rv$player); tagList(hub_card(rv$player), rival_card(rv$player)) })
 
   output$squad <- renderUI({
     p <- rv$player
@@ -1210,11 +2320,30 @@ server <- function(input, output, session) {
                   div(class = "desc", sprintf("SHT %d | SPD %d | DEF %d | STA %d  |  Signature: %s",
                                               cr$shooting, cr$speed, cr$defense, cr$max_stamina,
                                               sig_moves[[cr$name]]$name))),
-              tags$button(class = "btn", "Make active",
-                          onclick = sprintf("Shiny.setInputValue('swap', %d, {priority:'event'})", i)))
+              div(if (i == 1) span(class = "stats", "2v2 partner  ")
+                  else tags$button(class = "btn btn-quiet", "Make 2v2 partner",
+                                   onclick = sprintf("Shiny.setInputValue('partner', %d, {priority:'event'})", i)),
+                  tags$button(class = "btn", "Make active",
+                              onclick = sprintf("Shiny.setInputValue('swap', %d, {priority:'event'})", i))))
         }),
         div(class = "stats", style = "margin-top:8px",
-            "Gear and badge bonuses always go with whoever is active. Bench creatures don't earn XP."))
+            "Gear and badge bonuses go with whoever is active. Your 2v2 partner is the first creature on the bench. Bench creatures only earn XP when they play 2v2."))
+  })
+
+  output$duo_button <- renderUI({
+    p <- rv$player
+    if (is.null(p) || length(p$bench) < 1) return(NULL)
+    actionButton("find_duo", sprintf("2v2 pickup game (with %s)", p$bench[[1]]$name), class = "btn-def")
+  })
+  observeEvent(input$find_duo, start_duo(NULL))
+
+  observeEvent(input$partner, {
+    p <- rv$player
+    i <- as.integer(input$partner)
+    if (is.null(p) || is.na(i) || i < 2 || i > length(p$bench)) return()
+    p$bench <- c(p$bench[i], p$bench[-i])
+    rv$player <- p
+    save_game(p)
   })
 
   observeEvent(input$swap, {
@@ -1236,14 +2365,17 @@ server <- function(input, output, session) {
   })
 
   # ---- Battles ----
-  start_battle <- function(trainer = NULL, id = NULL) {
+  start_battle <- function(trainer = NULL, id = NULL, rival = FALSE) {
     p <- rv$player
     p$points  <- 0
     p$stamina <- p$max_stamina
     p$sig_used <- FALSE
     rv$player <- p
     tr <- if (!is.null(id)) TRAINERS[[id]] else NULL
-    if (is.null(tr)) {
+    rv$is_rival <- rival
+    if (rival) {
+      rv$cpu <- make_rival_cpu(p)
+    } else if (is.null(tr)) {
       lvl <- if (is.null(trainer)) p$level + (MAPS[[rv$map]]$wild_bonus %||% 0) + sample(c(-1, 0, 0, 1), 1) else p$level
       rv$cpu <- make_cpu(lvl)
     } else {
@@ -1257,11 +2389,15 @@ server <- function(input, output, session) {
     rv$recruit <- NULL
     rv$summary <- character(0)
     rv$phase  <- "offense"
-    rv$log <- if (is.null(trainer)) {
+    rv$log <- if (rival) {
+      c(rival_trash(p), sprintf("YOUR RIVAL %s steps out of the grass with %s (Lv %d)!", toupper(trainer), rv$cpu$name, rv$cpu$level))
+    } else if (is.null(trainer)) {
       sprintf("A wild %s (Lv %d) jumps out!", rv$cpu$name, rv$cpu$level)
     } else {
       sprintf("%s sends out %s (Lv %d)!", trainer, rv$cpu$name, rv$cpu$level)
     }
+    rv$log <- c(persona_line(rv$cpu), rv$log)
+    rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "battle"
   }
   observeEvent(input$find, start_battle())
@@ -1283,17 +2419,18 @@ server <- function(input, output, session) {
   output$phase_label <- renderUI({
     if (!is.null(rv$winner)) return(NULL)
     if (rv$phase == "offense") {
-      div(class = "phase phase-off", "Your ball: pick a shot")
+      tagList(last_play(rv$log), div(class = "phase phase-off", "\U0001F3C0 Your ball: pick a shot"))
     } else {
-      div(class = "phase phase-def",
-          sprintf("%s has the ball: pick your defense", rv$cpu$name))
+      tagList(last_play(rv$log), div(class = "phase phase-def",
+          sprintf("\U0001F6E1 %s has the ball: pick your defense", rv$cpu$name)))
     }
   })
 
   output$cards <- renderUI({
     req(rv$player, rv$cpu)
-    fluidRow(column(6, battle_card(rv$player, "You", rv$target, show_items = TRUE)),
-             column(6, battle_card(rv$cpu, rv$opponent %||% "Wild", rv$target)))
+    fluidRow(class = "cards-row",
+             column(6, battle_card(rv$player, "You", rv$target, show_items = TRUE, ball = rv$phase == "offense")),
+             column(6, battle_card(rv$cpu, rv$opponent %||% "Wild", rv$target, ball = rv$phase == "defense")))
   })
 
   output$result <- renderUI({
@@ -1365,6 +2502,14 @@ server <- function(input, output, session) {
         lines <- c(sprintf("You earned the %s! (+2 %s)", toupper(tr$badge), bs), lines)
       }
     }
+    if (isTRUE(rv$is_rival) && !is.null(p$rival)) {
+      rr <- rival_result(p, cpu, won); p <- rr$p; lines <- c(rr$lines, lines)
+    } else {
+      had <- !is.null(p$rival) && isTRUE(p$rival$active)
+      p <- maybe_rival(p, rv$opponent, cpu, won)
+      if (!had && isTRUE(p$rival$active))
+        lines <- c(sprintf("%s: \"I won't forget this.\" %s is now your RIVAL. Watch the tall grass.", rv$opponent, rv$opponent), lines)
+    }
     rv$summary <- lines
     save_game(p)
     p
@@ -1376,10 +2521,14 @@ server <- function(input, output, session) {
       if (rv$stage != "battle" || !is.null(rv$winner) || rv$phase != "offense") return()
       if (m == "Sig" && !sig_ready(rv$player)) return()
 
-      r   <- resolve_possession(rv$player, rv$cpu, m, cpu_def_pick(rv$cpu))
+      dm  <- cpu_def_pick(rv$cpu, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_off))
+      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      r   <- resolve_possession(rv$player, rv$cpu, m, dm)
+      if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       p   <- r$att
       cpu <- r$def
       if (m == "Sig") p$sig_used <- TRUE
+      if (m %in% names(COUNTER)) p$moves_used[[m]] <- (p$moves_used[[m]] %||% 0) + 1
 
       p$train$stamina <- p$train$stamina + 1
       if (m == "Rest") p$train$stamina <- p$train$stamina + 1
@@ -1418,8 +2567,10 @@ server <- function(input, output, session) {
     observeEvent(input[[paste0("df_", d)]], {
       if (rv$stage != "battle" || !is.null(rv$winner) || rv$phase != "defense") return()
 
-      cm  <- cpu_pick(rv$cpu, rv$player)
+      cm  <- cpu_pick(rv$cpu, rv$player, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_def))
+      rv$read_def[[d]] <- (rv$read_def[[d]] %||% 0) + 1
       r   <- resolve_possession(rv$cpu, rv$player, cm, d)
+      if (!is.null(attr(cm, "think"))) r$msg <- paste(attr(cm, "think"), r$msg)
       cpu <- r$att
       p   <- r$def
       if (cm == "Sig") cpu$sig_used <- TRUE
@@ -1449,6 +2600,267 @@ server <- function(input, output, session) {
 
   observeEvent(input$to_town, { rv$stage <- "town"; say("") })
 
+  # ============================================================
+  # ---- 2v2 ----------------------------------------------------
+  # Your active creature + your 2v2 partner (first on the bench)
+  # vs two opponents. Each player guards the opponent in the same
+  # slot. Team score is the sum; first to DUO_TARGET wins.
+  # Every possession you pick who has the ball (or who defends).
+  # Passing to your partner first gives them an open look (+8%).
+  # ============================================================
+  DUO_TARGET <- 21
+
+  team_pts <- function(tm) sum(sapply(tm, function(x) x$points))
+
+  start_duo <- function(trainer = NULL, id = NULL) {
+    p <- rv$player
+    if (is.null(p) || length(p$bench) < 1) return()
+    a <- p; a$points <- 0; a$stamina <- a$max_stamina; a$sig_used <- FALSE
+    b <- p$bench[[1]]; b$points <- 0; b$stamina <- b$max_stamina; b$sig_used <- FALSE
+    lvl <- max(a$level, b$level)
+    bonus <- if (is.null(id)) 0 else 1
+    rv$team  <- list(a, b)
+    rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1)), make_cpu(lvl + bonus + sample(c(-1, 0), 1)))
+    rv$duo_sel <- 1
+    rv$duo_assist <- FALSE
+    rv$opponent <- trainer
+    rv$opponent_id <- id
+    rv$winner <- NULL
+    rv$recruit <- NULL
+    rv$summary <- character(0)
+    rv$phase <- "offense"
+    rv$duo_cpu_shooter <- sample(1:2, 1)
+    who <- trainer %||% "A pickup duo"
+    rv$log <- sprintf("%s steps up: %s (Lv %d) and %s (Lv %d). First to %d!",
+                      who, rv$cpus[[1]]$name, rv$cpus[[1]]$level,
+                      rv$cpus[[2]]$name, rv$cpus[[2]]$level, DUO_TARGET)
+    rv$log <- c(persona_line(rv$cpus[[2]]), persona_line(rv$cpus[[1]]), rv$log)
+    rv$read_off <- list(); rv$read_def <- list()
+    rv$stage <- "duo"
+  }
+
+  output$duo_banner <- renderUI({
+    div(class = "boss", style = "color:#9d97ea",
+        sprintf("2v2  |  %s  |  First to %d", rv$opponent %||% "Pickup game", DUO_TARGET))
+  })
+
+  output$duo_cards <- renderUI({
+    req(rv$team, rv$cpus)
+    tm <- rv$team; cp <- rv$cpus
+    tagList(
+      div(class = "row-label", strong(sprintf("Your team  %d  -  %d  Them", team_pts(tm), team_pts(cp)))),
+      bar(team_pts(tm) / DUO_TARGET, "#f28c28"), bar(team_pts(cp) / DUO_TARGET, "#9d97ea"),
+      br(),
+      fluidRow(class = "cards-row",
+        column(6, battle_card(tm[[1]], if (rv$duo_sel == 1 && rv$phase == "offense") "You \U0001F3C0" else "You", DUO_TARGET, show_items = TRUE,
+                              ball = rv$duo_sel == 1 && rv$phase == "offense"),
+                  battle_card(tm[[2]], if (rv$duo_sel == 2 && rv$phase == "offense") "Partner \U0001F3C0" else "Partner", DUO_TARGET,
+                              ball = rv$duo_sel == 2 && rv$phase == "offense")),
+        column(6, battle_card(cp[[1]], if (rv$phase == "defense" && rv$duo_cpu_shooter == 1) "Them \U0001F3C0" else "Them", DUO_TARGET,
+                              ball = rv$phase == "defense" && rv$duo_cpu_shooter == 1),
+                  battle_card(cp[[2]], if (rv$phase == "defense" && rv$duo_cpu_shooter == 2) "Them \U0001F3C0" else "Them", DUO_TARGET,
+                              ball = rv$phase == "defense" && rv$duo_cpu_shooter == 2)))
+    )
+  })
+
+  act_btn <- function(code, label, cls = "btn") {
+    tags$button(class = cls, label,
+                onclick = sprintf("Shiny.setInputValue('duo_act', '%s', {priority:'event'})", code))
+  }
+
+  output$duo_controls <- renderUI({
+    req(rv$team)
+    if (!is.null(rv$winner)) {
+      head <- if (rv$winner == "player") div(class = "result win", sprintf("YOUR TEAM WINS! %d-%d", team_pts(rv$team), team_pts(rv$cpus)))
+              else div(class = "result lose", sprintf("Your team lost %d-%d", team_pts(rv$team), team_pts(rv$cpus)))
+      return(tagList(head,
+        div(class = "summary", lapply(rv$summary, function(l)
+          div(class = if (grepl("LEVEL UP", l)) "lvl" else NULL, l))),
+        actionButton("to_town_after", "Back to the map")))
+    }
+    tm <- rv$team
+    if (rv$phase == "offense") {
+      sh <- tm[[rv$duo_sel]]; other <- 3 - rv$duo_sel
+      s <- sig_moves[[sh$name]]
+      tagList(
+        last_play(rv$log),
+        div(class = "phase phase-off",
+            sprintf("\U0001F3C0 Your ball: %s (%s) has it%s", sh$name, if (rv$duo_sel == 1) "you" else "your partner",
+                    if (rv$duo_assist) ". Open look, +8%: shoot now!" else ". Shoot, or Pass to set up your partner.")),
+        div(lapply(setdiff(names(moves), "Rest"), function(m) act_btn(paste0("mv:", m), move_label(m))),
+            if (sig_ready(sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
+            if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
+            if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
+            act_btn("mv:Rest", "Rest (+30 stamina)"),
+            if ((tm[[1]]$drinks %||% 0) > 0) act_btn("drink", sprintf("Gatorade for %s (+40)", sh$name), "btn btn-drink"))
+      )
+    } else {
+      sh <- rv$cpus[[rv$duo_cpu_shooter]]
+      guard <- tm[[rv$duo_cpu_shooter]]
+      helper <- tm[[3 - rv$duo_cpu_shooter]]
+      tagList(
+        last_play(rv$log),
+        div(class = "phase phase-def",
+            sprintf("\U0001F6E1 Their %s has the ball. Your %s (%s) is guarding.", sh$name, guard$name,
+                    if (rv$duo_cpu_shooter == 1) "you" else "partner")),
+        div(lapply(names(def_moves), function(d) act_btn(paste0("df:", d), def_moves[[d]]$label, "btn btn-def")),
+            act_btn("df:Double", sprintf("Double team with %s (-15%%, both -10 stamina, open pass risk)", helper$name), "btn btn-def"),
+            if (rv$duo_cpu_shooter == 2) act_btn("df:auto", sprintf("\U0001F916 Let %s pick the defense", guard$name), "btn btn-quiet"))
+      )
+    }
+  })
+
+  # The CPU team picks who shoots: the fresher one, usually
+  cpu_shooter <- function(cp) {
+    s <- sapply(cp, function(x) x$stamina)
+    if (abs(s[1] - s[2]) < 15) sample(1:2, 1) else which.max(s)
+  }
+
+  duo_finish <- function(won) {
+    tm <- rv$team; cp <- rv$cpus
+    strongest <- if (cp[[1]]$level >= cp[[2]]$level) cp[[1]] else cp[[2]]
+    lines <- character(0)
+    # active creature (carries the coach stuff)
+    d1 <- finish_battle(tm[[1]], strongest, won)
+    a <- d1$player
+    lines <- c(lines, paste0(a$name, ": ", d1$lines))
+    # partner: give it temporary records so finish_battle works, then strip them
+    b <- tm[[2]]; b$wins <- 0; b$losses <- 0
+    d2 <- finish_battle(b, strongest, won)
+    b <- d2$player; b$wins <- NULL; b$losses <- NULL
+    lines <- c(lines, paste0(b$name, ": ", d2$lines))
+    coins <- if (!won) COIN_REWARD$loss else if (!is.null(rv$opponent_id)) 80 else 30
+    a$coins <- a$coins + coins
+    if (won && !is.null(rv$opponent_id)) a$beaten <- unique(c(a$beaten, rv$opponent_id))
+    a$bench[[1]] <- b
+    lines <- c(lines, sprintf("+%d coins (you have %d)", coins, a$coins))
+    rv$summary <- lines
+    rv$player <- a
+    save_game(a)
+  }
+
+  duo_check_end <- function() {
+    if (team_pts(rv$team) >= DUO_TARGET) { rv$winner <- "player"; duo_finish(TRUE); return(TRUE) }
+    if (team_pts(rv$cpus) >= DUO_TARGET) { rv$winner <- "cpu"; duo_finish(FALSE); return(TRUE) }
+    FALSE
+  }
+
+  to_defense <- function() {
+    rv$phase <- "defense"
+    rv$duo_cpu_shooter <- cpu_shooter(rv$cpus)
+    rv$duo_assist <- FALSE
+  }
+
+  observeEvent(input$duo_act, {
+    if (rv$stage != "duo" || !is.null(rv$winner)) return()
+    a <- input$duo_act
+    tm <- rv$team; cp <- rv$cpus
+
+    if (rv$phase == "offense") {
+      i <- rv$duo_sel
+      if (a == "pass") {
+        if (rv$duo_assist) return()
+        rv$log <- c(sprintf("%s swings it to %s.", tm[[i]]$name, tm[[3 - i]]$name), rv$log)
+        rv$duo_sel <- 3 - i
+        rv$duo_assist <- TRUE
+        return()
+      }
+      if (a == "drink") {
+        if ((tm[[1]]$drinks %||% 0) < 1) return()
+        tm[[1]]$drinks <- tm[[1]]$drinks - 1
+        tm[[i]]$stamina <- min(tm[[i]]$max_stamina, tm[[i]]$stamina + 40)
+        rv$log <- c(sprintf("%s drinks a Gatorade. +40 stamina!", tm[[i]]$name), rv$log)
+        rv$team <- tm
+        to_defense()
+        return()
+      }
+      if (a == "auto") {
+        if (i != 2) return()
+        pc <- cpu_pick(tm[[i]], cp[[i]], list(my = team_pts(tm), opp = team_pts(cp), target = DUO_TARGET))
+        rv$log <- c(sprintf("Partner's call: %s goes with %s.", tm[[i]]$name, if (pc == "Sig") sig_moves[[tm[[i]]$name]]$name else pc), rv$log)
+        a <- paste0("mv:", pc)
+      }
+      m <- sub("^mv:", "", a)
+      if (!(m %in% c(names(moves), "Sig"))) return()
+      if (m == "Sig" && !sig_ready(tm[[i]])) return()
+      shooter <- tm[[i]]
+      # an assisted shot: a temporary boost to the shooting stat, removed after
+      boost_stat <- if (m == "Sig") sig_moves[[shooter$name]]$stat else moves[[m]]$stat
+      if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] + 16
+      dm <- cpu_def_pick(cp[[i]], list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_off))
+      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      r <- resolve_possession(shooter, cp[[i]], m, dm)
+      if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
+      shooter <- r$att
+      if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] - 16
+      if (m == "Sig") shooter$sig_used <- TRUE
+      shooter$train$stamina <- shooter$train$stamina + 1
+      mt <- if (m == "Sig") list(stat = sig_moves[[shooter$name]]$stat, try = 3, make = 2) else move_train[[m]]
+      if (!is.null(mt) && !is.na(r$made)) shooter$train[[mt$stat]] <- shooter$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
+      tm[[i]] <- shooter; cp[[i]] <- r$def
+      rv$team <- tm; rv$cpus <- cp
+      rv$log <- c(r$msg, rv$log)
+      if (duo_check_end()) return()
+      rv$duo_assist <- FALSE
+      if (!r$oreb) to_defense()
+      return()
+    }
+
+    # defense
+    d <- sub("^df:", "", a)
+    j <- rv$duo_cpu_shooter
+    if (d == "auto") {
+      if (j != 2) return()
+      d <- as.character(cpu_def_pick(tm[[j]], list(my = team_pts(tm), opp = team_pts(cp), target = DUO_TARGET)))
+      rv$log <- c(sprintf("Partner's call: %s plays %s.", tm[[j]]$name, d), rv$log)
+    }
+    if (!(d %in% c(names(def_moves), "Double"))) return()
+    shooter <- cp[[j]]
+    guard <- tm[[j]]; helper <- tm[[3 - j]]
+    cm <- cpu_pick(shooter, guard, list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_def))
+    rv$read_def[[d]] <- (rv$read_def[[d]] %||% 0) + 1
+    if (d == "Double") {
+      # double team: both defenders spend stamina; the CPU may find the open teammate
+      tm[[1]]$stamina <- max(0, tm[[1]]$stamina - 10); tm[[2]]$stamina <- max(0, tm[[2]]$stamina - 10)
+      guard <- tm[[j]]; helper <- tm[[3 - j]]
+      if (runif(1) < 0.35) {
+        k <- 3 - j
+        open <- cp[[k]]; open$shooting <- open$shooting + 16
+        r <- resolve_possession(open, helper, cpu_pick(open, helper), "Rest")
+        open <- r$att; open$shooting <- open$shooting - 16
+        open$stamina <- open$stamina   # keep
+        cp[[k]] <- open
+        tm[[3 - j]] <- r$def
+        msg <- paste(sprintf("Double team on %s, but they kick it out to %s!", shooter$name, open$name), r$msg)
+      } else {
+        g2 <- guard; g2$defense <- g2$defense + 30   # two defenders in the way
+        r <- resolve_possession(shooter, g2, cm, "Contest")
+        cp[[j]] <- r$att
+        g <- r$def; g$defense <- g$defense - 30
+        tm[[j]] <- g
+        msg <- paste(sprintf("Double team on %s!", shooter$name), r$msg)
+      }
+      for (q in 1:2) tm[[q]]$train$defense <- tm[[q]]$train$defense + 1
+    } else {
+      r <- resolve_possession(shooter, guard, cm, d)
+      if (!is.null(attr(cm, "think"))) r$msg <- paste(attr(cm, "think"), r$msg)
+      cp[[j]] <- r$att; tm[[j]] <- r$def
+      g <- tm[[j]]
+      if (r$def_move %in% c("Contest", "Block", "Steal")) g$train$defense <- g$train$defense + 1
+      if (r$stolen) { g$train$defense <- g$train$defense + 3; g$train$speed <- g$train$speed + 2 }
+      else if (!is.na(r$made) && !r$made && !r$oreb) g$train$defense <- g$train$defense + 3
+      tm[[j]] <- g
+      msg <- r$msg
+    }
+    tm[[j]]$train$stamina <- tm[[j]]$train$stamina + 1
+    if (cm == "Sig") cp[[j]]$sig_used <- TRUE
+    rv$team <- tm; rv$cpus <- cp
+    rv$log <- c(msg, rv$log)
+    if (duo_check_end()) return()
+    if (!r$oreb) { rv$phase <- "offense"; rv$duo_assist <- FALSE }
+    else rv$duo_cpu_shooter <- j
+  })
+
   observeEvent(input$to_town_after, {
     won <- identical(rv$winner, "player")
     tr  <- if (!is.null(rv$opponent_id)) TRAINERS[[rv$opponent_id]] else NULL
@@ -1467,14 +2879,15 @@ server <- function(input, output, session) {
   # Start over (with confirm)
   observeEvent(input$reset, {
     showModal(modalDialog(
-      "Start over? Your creature's level, stats, coins, gear and badges will be erased.",
+      "Erase this save slot? Its creatures, levels, coins, gear and badges will be gone. Your other slots stay safe.",
       footer = tagList(modalButton("Cancel"),
                        actionButton("confirm_reset", "Erase and start over")),
       easyClose = TRUE))
   })
   observeEvent(input$confirm_reset, {
     removeModal()
-    if (file.exists(SAVE_FILE)) file.remove(SAVE_FILE)
+    clear_slot()
+    sl <- rv$slots; sl[cur_slot()] <- list(NULL); rv$slots <- sl
     rv$player <- NULL
     rv$pos    <- START_POS
     rv$map    <- "town"
