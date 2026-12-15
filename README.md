@@ -21,7 +21,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Two gyms:** Splash (shooting) and Blur (speed), each with its own playstyle to read and a badge to earn
 - **Progression with no cap:** stats grow from what you practice; each point costs more the higher it gets
 - **Recruiting and squad:** beat wild creatures, try to recruit them, swap your active creature at any Coach Center
-- **Character creation:** name your own creature, pick its play style (which sets its signature move) and spend 60 stat points. Start a new game with one, or add one to your bench at any Coach Center. Lives in its own file, `character_creation.R`
+- **Character creation:** name your own creature, pick its play style (which sets its signature move) and spend 60 stat points. Start a new game with one, or add one to your bench at any Coach Center. Two ready-made picks, Northern Static (playmaker) and Frostbite (lockdown defender), load with one tap. Lives in its own file, `character_creation.R`
 - **Coins and gear shop:** Speed Shoes, Shooter Sleeve, Lockdown Gloves, Headband, Gatorade
 - **Save files:** progress saves automatically after every battle
 

@@ -1,7 +1,7 @@
 # ============================================================
 # Court Legends  -  Character creation (its own module)
 #
-# Make your own creature: give it a name, pick a play style (which sets
+# Make your own creature (or load a ready-made one): give it a name, pick a play style (which sets
 # its signature move), and spend a pool of stat points. No looks, just stats.
 #
 # Two ways in:
@@ -31,7 +31,7 @@ CC_FLOOR   <- list(shooting = 50, speed = 50, defense = 50, stamina = 90)
 CC_CAP     <- list(shooting = 90, speed = 90, defense = 90, stamina = 140)
 CC_STEP    <- list(shooting = 1,  speed = 1,  defense = 1,  stamina = 2)
 CC_POOL    <- 60
-CC_NAME_MAX <- 14
+CC_NAME_MAX <- 16
 CC_STAT_INFO <- list(
   shooting = list(label = "Shooting", short = "SHT", tip = "Jumpers, threes, most signature shots"),
   speed    = list(label = "Speed",    short = "SPD", tip = "Drives, steals, protecting the ball"),
@@ -39,6 +39,21 @@ CC_STAT_INFO <- list(
   stamina  = list(label = "Max stamina", short = "STA", tip = "How long you can go before you're gassed")
 )
 CC_TEST_DEF <- 65   # the "average defender" used for the shot preview
+
+# Ready-made creatures you can load on the create screen, then tweak or keep.
+# Each one spends exactly the 60-point pool, inside the normal caps.
+CC_PRESETS <- list(
+  northern_static = list(
+    name = "Northern Static", style = "Slasher", by = "Claude's pick",
+    desc = "A crafty playmaker: quick hands, sneaky steals, and an Ankle Breaker crossover.",
+    # speed drives the steal math (and makes them hard to strip), so it gets most of the points
+    stats = list(shooting = 62, speed = 90, defense = 58, stamina = 90)),
+  frostbite = list(
+    name = "Frostbite", style = "Big defender", by = "Claude's pick",
+    desc = "A lockdown defender who freezes scorers. Maxed defense, quick enough to jump passing lanes.",
+    # defense for every shot against him and rebounds, speed for steals
+    stats = list(shooting = 52, speed = 68, defense = 90, stamina = 90))
+)
 
 cc_spent <- function(st) {
   sum(vapply(names(CC_FLOOR), function(k) (st[[k]] - CC_FLOOR[[k]]) / CC_STEP[[k]], numeric(1)))
@@ -153,6 +168,16 @@ cc_ui <- function(id, starter = FALSE) {
           h3("Create your creature"),
           div(class = "stats", if (starter) "Build your own first creature from scratch."
                                else "Your new creature joins the bench as a Lv 1 rookie."),
+          div(class = "cc-presets",
+              lapply(names(CC_PRESETS), function(k) {
+                pr <- CC_PRESETS[[k]]
+                div(class = "cc-row",
+                    div(div(class = "cc-name", pr$name, span(class = "cc-tip", paste0("  ", pr$by))),
+                        div(class = "cc-tip", pr$desc)),
+                    tags$button(class = "btn btn-quiet",
+                                onclick = sprintf("Shiny.setInputValue('%s', '%s', {priority:'event'})", ns("preset"), k),
+                                "Load"))
+              })),
           textInput(ns("name"), "Name", placeholder = sprintf("Up to %d characters", CC_NAME_MAX), width = "100%"),
           radioButtons(ns("style"), "Play style (sets the signature move)",
                        choices = setNames(names(CC_STYLES), vapply(names(CC_STYLES), function(s) {
@@ -181,9 +206,24 @@ cc_server <- function(id, player, starter, opened, done, cancel) {
   moduleServer(id, function(input, output, session) {
     st  <- reactiveVal(cc_suggest("Shooter"))
     err <- reactiveVal("")
+    hold <- reactiveVal(NULL)   # a preset's style, so its stats aren't swapped for the style's
 
-    observeEvent(opened(), { st(cc_suggest("Shooter")); err("") }, ignoreInit = TRUE)
-    observeEvent(input$style, st(cc_suggest(input$style)), ignoreInit = TRUE)
+    observeEvent(opened(), { st(cc_suggest("Shooter")); err(""); hold(NULL) }, ignoreInit = TRUE)
+    observeEvent(input$style, {
+      keep <- identical(hold(), input$style)
+      hold(NULL)
+      if (!keep) st(cc_suggest(input$style))
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$preset, {
+      pr <- CC_PRESETS[[as.character(input$preset)]]
+      if (is.null(pr)) return()
+      if (!identical(input$style, pr$style)) hold(pr$style)
+      updateTextInput(session, "name", value = pr$name)
+      updateRadioButtons(session, "style", selected = pr$style)
+      st(pr$stats)
+      err("")
+    })
     observeEvent(input$suggest, st(cc_suggest(input$style %||% "Shooter")))
     observeEvent(input$even, st(cc_even()))
     observeEvent(input$reset, st(CC_FLOOR))
