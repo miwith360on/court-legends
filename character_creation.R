@@ -502,7 +502,13 @@ cc_server <- function(id, player, starter, opened, done, cancel,
       style <- input$style %||% "Shooter"
       if (!(style %in% names(CC_STYLES))) return()
       err("")
-      done(cc_build(input$name, style, s, cur_pos(), input$home, input$cel))
+      cr <- cc_build(input$name, style, s, cur_pos(), input$home, input$cel)
+      # remember a ready-made pick that was kept as is (name and style), e.g. so
+      # Frostbite gets its Super Steals from defense_specialists.R
+      pk <- as.character(input$preset %||% "")
+      if (pk %in% names(CC_PRESETS) && identical(trimws(input$name), CC_PRESETS[[pk]]$name) &&
+          identical(style, CC_PRESETS[[pk]]$style)) cr$cc_preset <- pk
+      done(cr)
     })
     observeEvent(input$cancel, { err(""); cancel() })
   })

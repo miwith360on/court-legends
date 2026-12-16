@@ -15,8 +15,9 @@
 # Sessions are counted on each creature:
 #   cd_off, cd_def            since its last stat reset (a reset needs one of each,
 #                             see character_creation.R)
-#   cd_off_total, cd_def_total  all time. The defense specialists feature will
-#                             read cd_def_total (three defensive sessions).
+#   cd_off_total, cd_def_total  all time. Defense specialists
+#                             (defense_specialists.R) read cd_def_total: every
+#                             3 defensive sessions earns one.
 #
 # app.R sources this file inside tryCatch, so if it breaks, the rest of the
 # game still runs (the coach lab just doesn't offer drills).
@@ -102,6 +103,7 @@ cd_run <- function(p, i, drill) {
   ready <- cd_ready(p)
   if (ready < 1) return(list(player = p, lines = "No drills ready. Finish a game to earn one."))
   cr <- cd_get(p, i)
+  cr0 <- cr
   could_reset <- exists("cc_reset_ready", mode = "function") && isTRUE(cc_reset_ready(cr))
   if (d$side == "offense") { cr$cd_off <- (cr$cd_off %||% 0) + 1; cr$cd_off_total <- (cr$cd_off_total %||% 0) + 1 }
   if (d$side == "defense") { cr$cd_def <- (cr$cd_def %||% 0) + 1; cr$cd_def_total <- (cr$cd_def_total %||% 0) + 1 }
@@ -109,6 +111,9 @@ cd_run <- function(p, i, drill) {
   lines <- c(sprintf("%s finished the %s.", cr$name, tolower(d$label)), a$lines)
   if (!could_reset && exists("cc_reset_ready", mode = "function") && isTRUE(cc_reset_ready(cr)))
     lines <- c(lines, sprintf("Professor Hoops: Good work. %s has earned a stat reset. You'll find it right here.", cr$name))
+  # defense_specialists.R: every 3 defense drills earns a specialty
+  if (exists("ds_unlock_line", mode = "function"))
+    lines <- c(lines, tryCatch(ds_unlock_line(cr0, cr), error = function(e) character(0)))
   p <- cd_set(p, i, cr)
   p$cd_seen <- cd_games(p) - (ready - 1)
   list(player = p, lines = lines)
