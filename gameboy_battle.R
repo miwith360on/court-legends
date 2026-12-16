@@ -282,15 +282,26 @@ gb_ball_dot <- function() {
   HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
 }
 
+# Low stamina: under a quarter of the max. The bar blinks, the label reads
+# LOW, and if it has the ball the sprite bobs slower (like low HP in the old games)
+GB_LOW_FRAC <- 0.25
+gb_is_low <- function(cr) (cr$stamina %||% 0) < GB_LOW_FRAC * max(1, cr$max_stamina %||% 1)
+
+# A sprite's spot: bobs when it has the ball, slower when tired, blinks when scored on
+gb_spot_class <- function(base, cr, ball = FALSE, hit = FALSE) {
+  paste(base, if (ball) "gb-hasball", if (gb_is_low(cr)) "gb-tired", if (isTRUE(hit)) "gb-hit")
+}
+
 # An info box: name, level, stamina bar (like an HP bar), a short line under it
 gb_info <- function(cr, sub = NULL, nums = FALSE, ball = FALSE, side = "them", small = FALSE) {
   sta <- cr$stamina %||% 0; mx <- max(1, cr$max_stamina %||% 1)
+  low <- gb_is_low(cr)
   sub <- sub[!is.na(sub) & nzchar(sub)]
-  div(class = paste("gb-info", paste0("gb-info-", side), if (small) "gb-info-sm", if (sta < 30) "gb-low"),
+  div(class = paste("gb-info", paste0("gb-info-", side), if (small) "gb-info-sm", if (low) "gb-low"),
       div(class = "gb-info-top",
           span(class = "gb-name", toupper(cr$name %||% "???")),
           span(class = "gb-lv", if (ball) gb_ball_dot(), sprintf("Lv%d", cr$level %||% 1))),
-      div(class = "gb-sta", span("STA"), gb_bar(sta / mx)),
+      div(class = "gb-sta", span(class = "gb-sta-label", if (low) "LOW" else "STA"), gb_bar(sta / mx)),
       if (nums) div(class = "gb-nums", sprintf("%d/ %d", round(sta), round(mx))),
       if (length(sub)) div(class = "gb-sub", toupper(paste(sub, collapse = " · "))))
 }
@@ -376,7 +387,8 @@ gb_menu_1v1 <- function(p) {
           if (!is.null(k)) gb_btn("df_Spec", gb_spec_name(k), gb_spec_sub(k), "gb-sig")))
 }
 
-gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh) {
+# hit = c(you, them): who just got scored on, so their sprite blinks
+gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh, hit = c(FALSE, FALSE)) {
   title <- if (isTRUE(leader)) paste("GYM LEADER", toupper(opponent))
            else if (!is.null(opponent)) toupper(opponent) else "WILD BATTLE"
   you_ball  <- is.null(winner) && phase == "offense"
@@ -399,22 +411,25 @@ gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, f
     div(class = "gb-field",
         div(class = "gb-row gb-row-them",
             gb_info(cpu, sub = gb_persona(cpu), ball = them_ball, side = "them"),
-            div(class = paste("gb-spot", if (them_ball) "gb-hasball"), gb_sprite(cpu, 3))),
+            div(class = gb_spot_class("gb-spot", cpu, them_ball, hit[2]), gb_sprite(cpu, 3))),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
-            div(class = paste("gb-spot", if (you_ball) "gb-hasball"), gb_sprite(p, 3)),
+            div(class = gb_spot_class("gb-spot", p, you_ball, hit[1]), gb_sprite(p, 3)),
             gb_info(p, sub = you_sub, nums = TRUE, ball = you_ball, side = "you")),
         gb_textbox(lines)))
 }
 
 # ---- 2v2 -----------------------------------------------------------
-gb_pair <- function(front, back, w = 160, h = 138, back_px = 2, front_px = 3, ball = FALSE) {
+gb_pair <- function(front, back, w = 160, h = 138, back_px = 2, front_px = 3, ball = FALSE,
+                    hit_front = FALSE, hit_back = FALSE) {
   div(class = "gb-pair", style = sprintf("width:%dpx;height:%dpx;", w, h),
-      div(class = "gb-pair-back", gb_sprite(back, back_px)),
-      div(class = paste("gb-pair-front", if (ball) "gb-hasball"), gb_sprite(front, front_px)))
+      div(class = gb_spot_class("gb-pair-back", back, FALSE, hit_back), gb_sprite(back, back_px)),
+      div(class = gb_spot_class("gb-pair-front", front, ball, hit_front), gb_sprite(front, front_px)))
 }
 
-gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assist, shooter, fresh, tp) {
+# hit_you / hit_them: which of each team (1, 2) just got scored on
+gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assist, shooter, fresh, tp,
+                         hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE)) {
   you <- tp(tm); them <- tp(cp)
   title <- sprintf("2V2 · %s", toupper(opponent %||% "Pickup game"))
   off <- is.null(winner) && phase == "offense"
@@ -454,10 +469,12 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(cp[[i]], sub = c(gb_persona(cp[[i]]), them_role(i)),
                                                  ball = def && i == shooter, side = "them", small = TRUE))),
-            gb_pair(cp[[tf]], cp[[3 - tf]], w = 150, h = 108, back_px = 2, front_px = 2, ball = def)),
+            gb_pair(cp[[tf]], cp[[3 - tf]], w = 150, h = 108, back_px = 2, front_px = 2, ball = def,
+                    hit_front = hit_them[tf], hit_back = hit_them[3 - tf])),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
-            gb_pair(tm[[yf]], tm[[3 - yf]], ball = off),
+            gb_pair(tm[[yf]], tm[[3 - yf]], ball = off,
+                    hit_front = hit_you[yf], hit_back = hit_you[3 - yf]),
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(tm[[i]], sub = you_role(i), nums = TRUE,
                                                  ball = off && i == sel, side = "you", small = TRUE)))),
@@ -549,17 +566,33 @@ gb_server <- function(input, output, rv, team_pts, duo_target) {
 
   fresh <- function() !length(rv$read_off) && !length(rv$read_def)
 
+  # Who just got scored on? Compare each creature's points with the last
+  # time the field was drawn. Kept outside rv so it doesn't redraw anything.
+  last <- new.env()
+  scored <- function(key, pts) {
+    old <- last[[key]]
+    last[[key]] <- pts
+    if (is.null(old) || length(old) != length(pts)) return(rep(FALSE, length(pts)))
+    pts > old
+  }
+
   output$gb_field <- renderUI({
     req(rv$stage == "battle", rv$player, rv$cpu)
     leader <- !is.null(rv$opponent_id) && isTRUE(TRAINERS[[rv$opponent_id]]$leader)
+    up <- scored("1v1", c(rv$player$points %||% 0, rv$cpu$points %||% 0))
+    # you scored -> they blink; they scored -> you blink
     gb_field_1v1(rv$player, rv$cpu, rv$target, rv$log, rv$phase, rv$winner,
-                 rv$opponent, leader, fresh())
+                 rv$opponent, leader, fresh(), hit = rev(up))
   })
 
   output$gb_duo_field <- renderUI({
     req(rv$stage == "duo", length(rv$team) == 2, length(rv$cpus) == 2)
+    # matchups are by slot: your 1 guards their 1, your 2 guards their 2
+    up_you  <- scored("2v2 you",  sapply(rv$team, function(x) x$points %||% 0))
+    up_them <- scored("2v2 them", sapply(rv$cpus, function(x) x$points %||% 0))
     gb_field_2v2(rv$team, rv$cpus, duo_target, rv$log, rv$phase, rv$winner, rv$opponent,
-                 rv$duo_sel, isTRUE(rv$duo_assist), rv$duo_cpu_shooter %||% 1, fresh(), team_pts)
+                 rv$duo_sel, isTRUE(rv$duo_assist), rv$duo_cpu_shooter %||% 1, fresh(), team_pts,
+                 hit_you = up_them, hit_them = up_you)
   })
 
   output$gb_duo_menu <- renderUI({
@@ -607,7 +640,10 @@ gb_css <- "
 @keyframes gb-blink { 50% { opacity: 0; } }
 .gb-hasball .gb-sprite { animation: gb-bob 0.8s steps(1) infinite; }
 @keyframes gb-bob { 50% { transform: translateY(-3px); } }
-.gb-low .gb-bar-fill { animation: gb-blink 0.6s steps(1) infinite; }
+.gb-low .gb-bar-fill, .gb-low .gb-sta-label { animation: gb-blink 0.6s steps(1) infinite; }
+.gb-low .gb-sta-label { font-weight: bold; }
+.gb-hasball.gb-tired .gb-sprite { animation-duration: 1.6s; }
+.gb-hit { animation: gb-blink 0.2s steps(1) 4; }
 .gb-menu { background: var(--gb3); border: 4px solid var(--gb1); border-radius: 6px; padding: 10px; margin-top: 10px; }
 .gb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gb-screen .gb-mv { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%;
