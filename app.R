@@ -1794,9 +1794,12 @@ stats_server <- function(input, output, get_player) {
 
 # ---- Feature modules (each in its own file) ----------------------------
 # A module that fails to load is skipped, so the rest of the game still runs.
+# Module files load into the same place as this file. RStudio's Run App and
+# shinyapps.io run app.R in its own environment, not the global one, so a module
+# loaded into the global environment couldn't see species, train_need and the rest.
 load_module <- function(f) {
   if (!file.exists(f)) return(FALSE)
-  tryCatch({ source(f, local = globalenv()); TRUE },
+  tryCatch({ source(f, local = parent.env(environment())); TRUE },
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
