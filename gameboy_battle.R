@@ -287,9 +287,12 @@ gb_ball_dot <- function() {
 GB_LOW_FRAC <- 0.25
 gb_is_low <- function(cr) (cr$stamina %||% 0) < GB_LOW_FRAC * max(1, cr$max_stamina %||% 1)
 
-# A sprite's spot: bobs when it has the ball, slower when tired, blinks when scored on
-gb_spot_class <- function(base, cr, ball = FALSE, hit = FALSE) {
-  paste(base, if (ball) "gb-hasball", if (gb_is_low(cr)) "gb-tired", if (isTRUE(hit)) "gb-hit")
+# A sprite's spot: bobs when it has the ball, slower when tired, blinks when
+# scored on (hit), and gives a soft blink when stopped: stop is "block"
+# (two blinks), "steal" (one blink) or "" (nothing)
+gb_spot_class <- function(base, cr, ball = FALSE, hit = FALSE, stop = "") {
+  paste(base, if (ball) "gb-hasball", if (gb_is_low(cr)) "gb-tired",
+        if (isTRUE(hit)) "gb-hit" else if (stop %in% c("block", "steal")) paste0("gb-", stop))
 }
 
 # An info box: name, level, stamina bar (like an HP bar), a short line under it
@@ -366,6 +369,19 @@ gb_spec_sub <- function(k) {
   if (is.null(cost)) "SPECIAL" else sprintf("-%d STA  SPECIAL", cost)
 }
 
+# ---- Battle intro ----------------------------------------------------
+# The first time a battle is drawn: the creatures slide in from opposite
+# sides, the court flashes, and the text box calls out who's playing.
+gb_scouting <- function(log) unique(rev(grep("^Scouting report", log, value = TRUE)))
+gb_and <- function(crs) paste(vapply(crs, function(x) x$name %||% "???", ""), collapse = " and ")
+gb_intro_lines <- function(theirs, yours, opponent, log) {
+  open <- if (is.null(opponent)) {
+    if (length(theirs) == 1) sprintf("A wild %s wants to hoop!", gb_and(theirs))
+    else sprintf("A pickup duo wants to hoop: %s!", gb_and(theirs))
+  } else sprintf("%s sends out %s!", opponent, gb_and(theirs))
+  c(open, sprintf("Go, %s!", gb_and(yours)), gb_scouting(log))
+}
+
 # ---- 1v1 -----------------------------------------------------------
 # The menu is drawn once per battle, like the classic screen; output$phase_css
 # in app.R hides the offense or defense group, a used signature move and so on.
@@ -388,7 +404,9 @@ gb_menu_1v1 <- function(p) {
 }
 
 # hit = c(you, them): who just got scored on, so their sprite blinks
-gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh, hit = c(FALSE, FALSE)) {
+# stop = c(you, them): "block", "steal" or "" for who just got stopped
+gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh,
+                         hit = c(FALSE, FALSE), stop = c("", ""), intro = FALSE) {
   title <- if (isTRUE(leader)) paste("GYM LEADER", toupper(opponent))
            else if (!is.null(opponent)) toupper(opponent) else "WILD BATTLE"
   you_ball  <- is.null(winner) && phase == "offense"
@@ -397,39 +415,39 @@ gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, f
     c(head(log, 1),
       if (winner == "player") sprintf("YOU WIN! %d-%d", p$points, cpu$points)
       else sprintf("You lost %d-%d.", p$points, cpu$points))
-  } else if (phase == "offense") {
-    c(gb_story(log, fresh), sprintf("What will %s do?", p$name))
   } else {
-    c(gb_story(log, fresh), sprintf("%s has the ball! Pick your D.", cpu$name),
-      ds_call("ds_status_line", NULL, p))
+    story <- if (intro) gb_intro_lines(list(cpu), list(p), opponent, log) else gb_story(log, fresh)
+    if (phase == "offense") c(story, sprintf("What will %s do?", p$name))
+    else c(story, sprintf("%s has the ball! Pick your D.", cpu$name), ds_call("ds_status_line", NULL, p))
   }
   lines <- gb_shout(lines, list(p, cpu))
   you_sub <- c(if (!is.null(k <- ds_call("ds_active", NULL, p))) gb_spec_name(k),
                if ((p$drinks %||% 0) > 0) sprintf("Gatorade x%d", p$drinks))
   tagList(
     div(class = "gb-top", span(title), span(gb_score(p$points, cpu$points, target))),
-    div(class = "gb-field",
+    div(class = paste("gb-field", if (intro) "gb-intro"),
         div(class = "gb-row gb-row-them",
             gb_info(cpu, sub = gb_persona(cpu), ball = them_ball, side = "them"),
-            div(class = gb_spot_class("gb-spot", cpu, them_ball, hit[2]), gb_sprite(cpu, 3))),
+            div(class = gb_spot_class("gb-spot", cpu, them_ball, hit[2], stop[2]), gb_sprite(cpu, 3))),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
-            div(class = gb_spot_class("gb-spot", p, you_ball, hit[1]), gb_sprite(p, 3)),
+            div(class = gb_spot_class("gb-spot", p, you_ball, hit[1], stop[1]), gb_sprite(p, 3)),
             gb_info(p, sub = you_sub, nums = TRUE, ball = you_ball, side = "you")),
         gb_textbox(lines)))
 }
 
 # ---- 2v2 -----------------------------------------------------------
 gb_pair <- function(front, back, w = 160, h = 138, back_px = 2, front_px = 3, ball = FALSE,
-                    hit_front = FALSE, hit_back = FALSE) {
+                    hit_front = FALSE, hit_back = FALSE, stop_front = "", stop_back = "") {
   div(class = "gb-pair", style = sprintf("width:%dpx;height:%dpx;", w, h),
-      div(class = gb_spot_class("gb-pair-back", back, FALSE, hit_back), gb_sprite(back, back_px)),
-      div(class = gb_spot_class("gb-pair-front", front, ball, hit_front), gb_sprite(front, front_px)))
+      div(class = gb_spot_class("gb-pair-back", back, FALSE, hit_back, stop_back), gb_sprite(back, back_px)),
+      div(class = gb_spot_class("gb-pair-front", front, ball, hit_front, stop_front), gb_sprite(front, front_px)))
 }
 
 # hit_you / hit_them: which of each team (1, 2) just got scored on
 gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assist, shooter, fresh, tp,
-                         hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE)) {
+                         hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE),
+                         stop_you = c("", ""), stop_them = c("", ""), intro = FALSE) {
   you <- tp(tm); them <- tp(cp)
   title <- sprintf("2V2 · %s", toupper(opponent %||% "Pickup game"))
   off <- is.null(winner) && phase == "offense"
@@ -450,11 +468,11 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
     c(head(log, 1),
       if (winner == "player") sprintf("YOUR TEAM WINS! %d-%d", you, them) else sprintf("Your team lost %d-%d.", you, them))
   } else if (off) {
-    c(gb_story(log, fresh),
+    c(if (intro) gb_intro_lines(cp, tm, opponent, log) else gb_story(log, fresh),
       if (assist) sprintf("%s is open! What will %s do?", tm[[sel]]$name, tm[[sel]]$name)
       else sprintf("What will %s do?", tm[[sel]]$name))
   } else {
-    c(gb_story(log, fresh),
+    c(if (intro) gb_intro_lines(cp, tm, opponent, log) else gb_story(log, fresh),
       sprintf("%s has the ball! %s is guarding.", cp[[shooter]]$name, tm[[shooter]]$name),
       ds_call("ds_status_line", NULL, tm[[shooter]]))
   }
@@ -464,17 +482,19 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
   tf <- if (def) shooter else if (off) sel else 1
   tagList(
     div(class = "gb-top", span(title), span(gb_score(you, them, target))),
-    div(class = "gb-field gb-duo",
+    div(class = paste("gb-field gb-duo", if (intro) "gb-intro"),
         div(class = "gb-row gb-row-them",
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(cp[[i]], sub = c(gb_persona(cp[[i]]), them_role(i)),
                                                  ball = def && i == shooter, side = "them", small = TRUE))),
             gb_pair(cp[[tf]], cp[[3 - tf]], w = 150, h = 108, back_px = 2, front_px = 2, ball = def,
-                    hit_front = hit_them[tf], hit_back = hit_them[3 - tf])),
+                    hit_front = hit_them[tf], hit_back = hit_them[3 - tf],
+                    stop_front = stop_them[tf], stop_back = stop_them[3 - tf])),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
             gb_pair(tm[[yf]], tm[[3 - yf]], ball = off,
-                    hit_front = hit_you[yf], hit_back = hit_you[3 - yf]),
+                    hit_front = hit_you[yf], hit_back = hit_you[3 - yf],
+                    stop_front = stop_you[yf], stop_back = stop_you[3 - yf]),
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(tm[[i]], sub = you_role(i), nums = TRUE,
                                                  ball = off && i == sel, side = "you", small = TRUE)))),
@@ -575,14 +595,37 @@ gb_server <- function(input, output, rv, team_pts, duo_target) {
     if (is.null(old) || length(old) != length(pts)) return(rep(FALSE, length(pts)))
     pts > old
   }
+  # Play the intro on the first draw of each battle only (not again after a
+  # pass or a look switch). It's armed again once a possession has been played.
+  intro <- function(key) {
+    if (!fresh()) { last[[key]] <- FALSE; return(FALSE) }
+    if (isTRUE(last[[key]])) return(FALSE)
+    last[[key]] <- TRUE
+    TRUE
+  }
+
+  # Was the shot that just happened blocked ("block"), or the ball stolen
+  # ("steal")? Looks only at the log lines added since the last draw.
+  stopped <- function(key, log) {
+    n <- length(log); old <- last[[key]] %||% n
+    last[[key]] <- n
+    if (n <= old) return("")
+    new <- head(log, n - old)
+    if (any(grepl("STOLEN!", new, fixed = TRUE))) "steal"
+    else if (any(grepl("BLOCKED!", new, fixed = TRUE))) "block" else ""
+  }
 
   output$gb_field <- renderUI({
     req(rv$stage == "battle", rv$player, rv$cpu)
     leader <- !is.null(rv$opponent_id) && isTRUE(TRAINERS[[rv$opponent_id]]$leader)
     up <- scored("1v1", c(rv$player$points %||% 0, rv$cpu$points %||% 0))
+    # who had the ball last time we drew it: they're the one who got stopped
+    was_off <- identical(last$phase1, "offense"); last$phase1 <- rv$phase
+    st <- stopped("1v1 log", rv$log)
     # you scored -> they blink; they scored -> you blink
     gb_field_1v1(rv$player, rv$cpu, rv$target, rv$log, rv$phase, rv$winner,
-                 rv$opponent, leader, fresh(), hit = rev(up))
+                 rv$opponent, leader, fresh(), hit = rev(up), stop = ifelse(c(was_off, !was_off), st, ""),
+                 intro = intro("1v1 intro"))
   })
 
   output$gb_duo_field <- renderUI({
@@ -590,9 +633,18 @@ gb_server <- function(input, output, rv, team_pts, duo_target) {
     # matchups are by slot: your 1 guards their 1, your 2 guards their 2
     up_you  <- scored("2v2 you",  sapply(rv$team, function(x) x$points %||% 0))
     up_them <- scored("2v2 them", sapply(rv$cpus, function(x) x$points %||% 0))
+    # the shooter from last time we drew it: your ball handler, or theirs
+    was_off <- identical(last$phase2, "offense")
+    who <- if (was_off) last$sel2 %||% 1 else last$shooter2 %||% 1
+    last$phase2 <- rv$phase; last$sel2 <- rv$duo_sel; last$shooter2 <- rv$duo_cpu_shooter %||% 1
+    st <- stopped("2v2 log", rv$log)
+    shooter <- seq_len(2) == who
+    stop_you  <- ifelse(was_off & shooter, st, "")
+    stop_them <- ifelse(!was_off & shooter, st, "")
     gb_field_2v2(rv$team, rv$cpus, duo_target, rv$log, rv$phase, rv$winner, rv$opponent,
                  rv$duo_sel, isTRUE(rv$duo_assist), rv$duo_cpu_shooter %||% 1, fresh(), team_pts,
-                 hit_you = up_them, hit_them = up_you)
+                 hit_you = up_them, hit_them = up_you,
+                 stop_you = stop_you, stop_them = stop_them, intro = intro("2v2 intro"))
   })
 
   output$gb_duo_menu <- renderUI({
@@ -644,6 +696,17 @@ gb_css <- "
 .gb-low .gb-sta-label { font-weight: bold; }
 .gb-hasball.gb-tired .gb-sprite { animation-duration: 1.6s; }
 .gb-hit { animation: gb-blink 0.2s steps(1) 4; }
+/* battle intro: slide in from opposite sides in 8 steps, then the court flashes once */
+.gb-intro .gb-row-them .gb-spot, .gb-intro .gb-row-them .gb-pair { animation: gb-in-right 0.7s steps(8) both; }
+.gb-intro .gb-row-you .gb-spot, .gb-intro .gb-row-you .gb-pair { animation: gb-in-left 0.7s steps(8) both; }
+.gb-intro { animation: gb-court-flash 0.3s steps(1) 0.7s 1; }
+@keyframes gb-in-right { from { transform: translateX(240px); } to { transform: none; } }
+@keyframes gb-in-left { from { transform: translateX(-240px); } to { transform: none; } }
+@keyframes gb-court-flash { 50% { background: var(--gb2); } }
+.gb-field { overflow: hidden; }
+.gb-block { animation: gb-dim 0.25s steps(1) 2; }
+.gb-steal { animation: gb-dim 0.3s steps(1) 1; }
+@keyframes gb-dim { 50% { opacity: 0.35; } }
 .gb-menu { background: var(--gb3); border: 4px solid var(--gb1); border-radius: 6px; padding: 10px; margin-top: 10px; }
 .gb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gb-screen .gb-mv { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%;
