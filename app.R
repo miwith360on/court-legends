@@ -97,7 +97,9 @@ swap_active <- function(p, i) {
 
 # A beaten wild creature, cleaned up to join the bench
 to_recruit <- function(cpu) {
-  r <- new_creature(cpu$name, cpu$level)
+  r <- new_creature(kind_of(cpu), cpu$level)
+  r$name <- cpu$name                       # an evolved CPU keeps its evolved name...
+  r$species <- cpu$species; r$evo <- cpu[["evo"]]   # ...and its species and stage (evolutions.R)
   r$shooting <- cpu$shooting; r$speed <- cpu$speed; r$defense <- cpu$defense
   r$max_stamina <- cpu$max_stamina; r$stamina <- cpu$max_stamina
   for (f in COACH_FIELDS) r[[f]] <- NULL
@@ -112,6 +114,7 @@ recruit_chance <- function(p, cpu) {
 # CPU opponent. Wild ones land around your level; trainers set their own.
 make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "shooting") {
   lvl  <- max(1, level)
+  if (!is.null(kind) && !(kind %in% names(species))) kind <- ev_call("evo_base_of", NULL, kind)
   cpu  <- new_creature(kind %||% sample(names(species), 1), lvl)
   bump <- (lvl - 1) * 2
   cpu$shooting    <- cpu$shooting + bump
@@ -122,7 +125,8 @@ make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "
   cpu[[boost_stat]] <- cpu[[boost_stat]] + boost
   cpu$style       <- style
   cpu$persona     <- pick_persona(style)
-  cpu
+  # Lv 10 and 25: the CPU evolves by the same rule as you (evolutions.R)
+  ev_call("evo_cpu", cpu, cpu)
 }
 
 # ---- Progression formulas -----------------------------------
@@ -200,6 +204,13 @@ ds_call <- function(f, default, ...) {
 # Drive and its signature move, as before.
 lo_call <- function(f, default, ...) {
   if (!isTRUE(get0("LO_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
+
+# ---- Evolutions hook (evolutions.R) ---------------------------
+# Same idea again: if evolutions.R didn't load, nobody evolves.
+ev_call <- function(f, default, ...) {
+  if (!isTRUE(get0("EV_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 
@@ -365,7 +376,7 @@ maybe_rival <- function(p, opponent, cpu, won) {
   close <- won && p$stamina < 0.25 * p$max_stamina
   chance <- if (!won) RIVAL_ODDS$after_loss else if (close) RIVAL_ODDS$close_win else 0
   if (runif(1) >= chance) return(p)
-  p$rival <- new_rival(opponent, cpu$name, if (won) "salty" else "cocky")
+  p$rival <- new_rival(opponent, kind_of(cpu), if (won) "salty" else "cocky")
   if (won) p$rival$losses <- 1 else p$rival$wins <- 1
   p
 }
@@ -771,9 +782,9 @@ last_play <- function(log) {
 }
 
 battle_card <- function(cr, label, target, show_items = FALSE, ball = FALSE) {
-  div(class = paste("card bcard", if (ball) "has-ball"),
+  div(class = paste("card bcard", if (ball) "has-ball", ev_call("evo_card_class", NULL, cr)),
       div(class = "who", label),
-      h3(sprintf("%s  Lv %d", cr$name, cr$level)),
+      h3(sprintf("%s  Lv %d", cr$name, cr$level), ev_call("evo_badge", NULL, cr)),
       div(class = "stats",
           sprintf("SHT %d | SPD %d | DEF %d", cr$shooting, cr$speed, cr$defense),
           if (show_items && (cr$drinks %||% 0) > 0) sprintf("  |  Gatorades: %d", cr$drinks)),
@@ -793,9 +804,9 @@ stat_row <- function(label, value, practice, need) {
 hub_card <- function(p) {
   need <- xp_needed(p$level)
   gear_names <- if (length(p$gear)) paste(sapply(p$gear, function(g) SHOP[[g]]$name), collapse = ", ") else "none yet"
-  div(class = "card",
+  div(class = paste("card", ev_call("evo_card_class", NULL, p)),
       div(class = "who", "Your creature"),
-      h3(sprintf("%s  Lv %d", p$name, p$level)),
+      h3(sprintf("%s  Lv %d", p$name, p$level), ev_call("evo_badge", NULL, p)),
       div(class = "stats", sprintf("OVR %d | Record %d-%d | %d coins | Gatorades: %d",
                                    ovr(p), p$wins, p$losses, p$coins, p$drinks)),
       div(class = "stats", sprintf("Badges: %s", if (length(p$badges)) paste(p$badges, collapse = ", ") else "none yet")),
@@ -1398,7 +1409,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.11"
+CL_VERSION <- "1.12"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1848,6 +1859,7 @@ CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
+EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2123,6 +2135,7 @@ server <- function(input, output, session) {
       tagList(
         uiOutput("hub"),
         uiOutput("squad"),
+        if (EV_ON) uiOutput("evo_hub"),
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
@@ -2143,6 +2156,9 @@ server <- function(input, output, session) {
 
     } else if (rv$stage == "specialists") {
       ds_ui("ds")
+
+    } else if (rv$stage == "evolve") {
+      if (EV_ON) uiOutput("evo_scene") else NULL
 
     } else if (rv$stage == "loadout") {
       lo_ui("lo")
@@ -2419,7 +2435,7 @@ server <- function(input, output, session) {
         else lapply(seq_len(n), function(i) {
           cr <- p$bench[[i]]
           div(class = "shop-item",
-              div(div(class = "name", sprintf("%s  Lv %d", cr$name, cr$level)),
+              div(div(class = "name", sprintf("%s  Lv %d", cr$name, cr$level), ev_call("evo_badge", NULL, cr)),
                   div(class = "desc", sprintf("SHT %d | SPD %d | DEF %d | STA %d  |  Signature: %s",
                                               cr$shooting, cr$speed, cr$defense, cr$max_stamina,
                                               sig_moves[[kind_of(cr)]]$name))),
@@ -2614,6 +2630,7 @@ server <- function(input, output, session) {
       div(class = "summary", lapply(rv$summary, function(l)
         div(class = if (grepl("^LEVEL UP", l)) "lvl" else if (grepl("BADGE", l)) "badge-line" else NULL, l))),
       uiOutput("recruit_box"),
+      if (EV_ON) uiOutput("evo_offer"),
       actionButton("to_town_after", "Back to the map")
     )
   })
@@ -2791,6 +2808,8 @@ server <- function(input, output, session) {
 
   # Game Boy battle look (gameboy_battle.R)
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
+  # Evolutions (evolutions.R)
+  if (EV_ON) evo_server(input, output, rv, save_game)
 
   start_duo <- function(trainer = NULL, id = NULL) {
     p <- rv$player
@@ -2860,6 +2879,7 @@ server <- function(input, output, session) {
       return(tagList(head,
         div(class = "summary", lapply(rv$summary, function(l)
           div(class = if (grepl("LEVEL UP", l)) "lvl" else NULL, l))),
+        if (EV_ON) uiOutput("evo_offer"),
         actionButton("to_town_after", "Back to the map")))
     }
     tm <- rv$team

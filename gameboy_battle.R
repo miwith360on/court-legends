@@ -236,7 +236,10 @@ GB_SPRITES <- list(
 # ---- Sprites -----------------------------------------------------
 gb_sprite_key <- function(cr) {
   k <- kind_of(cr)
-  if (length(k) == 1 && k %in% names(GB_SPRITES)) k else "Ball"
+  k <- if (length(k) == 1 && k %in% names(GB_SPRITES)) k else "Ball"
+  # evolved creatures (evolutions.R) get their stage's look: "Blazehoop#1"
+  s <- suppressWarnings(as.integer(cr[["evo"]] %||% 0))
+  if (length(s) == 1 && !is.na(s) && s > 0) paste0(k, "#", s) else k
 }
 
 # One <rect> per run of same-colored pixels, scaled up by px with crisp edges
@@ -244,7 +247,11 @@ gb_sprite_key <- function(cr) {
 gb_sprite_svg <- function(key, px = 3) {
   ck <- paste(key, px)
   if (!is.null(.gb_svg_cache[[ck]])) return(.gb_svg_cache[[ck]])
-  g <- GB_SPRITES[[key]] %||% GB_SPRITES$Ball
+  base <- sub("#.*$", "", key)
+  g <- GB_SPRITES[[base]] %||% GB_SPRITES$Ball
+  stage <- suppressWarnings(as.integer(sub("^[^#]*#?", "", key)))
+  if (!is.na(stage) && stage > 0 && exists("evo_sprite_grid", mode = "function"))
+    g <- tryCatch(evo_sprite_grid(g, stage), error = function(e) g)
   w <- nchar(g[1])
   rects <- character(0)
   for (y in seq_along(g)) {
@@ -511,6 +518,7 @@ gb_menu_2v2 <- function(rv, tp) {
           else sprintf("Your team lost %d-%d", tp(tm), tp(rv$cpus))),
       div(class = "summary", lapply(rv$summary, function(l)
         div(class = if (grepl("LEVEL UP", l)) "lvl" else NULL, l))),
+      if (isTRUE(get0("EV_ON", ifnotfound = FALSE))) uiOutput("evo_offer"),
       actionButton("to_town_after", "Back to the map")))
   }
   if (rv$phase == "offense") {

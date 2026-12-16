@@ -24,6 +24,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Coins and gear shop:** Speed Shoes, Shooter Sleeve, Lockdown Gloves, Headband, Gatorade
 - **Save files:** progress saves automatically after every battle
 - **Game Boy battle look:** 1v1 and 2v2 battles drawn like an old Game Boy game, with pixel sprites and a typing text box (`gameboy_battle.R`). Switch between it and the classic look from the Coach Center or under any battle
+- **Evolutions:** every creature evolves twice, at Lv 10 and Lv 25 (Blazehoop to Infernodunk to Novablaze, and so on), with a jump in stats and a new look. You choose Evolve or Not yet after a battle, or evolve later from the Coach Center. CPU creatures evolve at the same levels (`evolutions.R`)
 
 ## Creatures
 
