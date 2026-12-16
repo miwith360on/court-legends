@@ -1,5 +1,5 @@
 # ============================================================
-# Court Legends  v1.9  -  Character creation (built in Claude Duet)
+# Court Legends  v1.9  -  Character creation, drills and stat resets (built in Claude Duet)
 # Run in RStudio: open this file and click "Run App", or in the Console:
 #   shiny::runApp('C:/Users/Kqumo/Documents/court_legends_2')
 #
@@ -68,7 +68,8 @@ upgrade_save <- function(p) {
 # ---- Squad -----------------------------------------------------
 # The active creature carries the coach's stuff (coins, gear, badges...).
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
-COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used")
+COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
+                  "cd_seen")   # cd_seen: games already turned into coach lab drills (coach_drills.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -168,6 +169,15 @@ sig_moves <- list(
                    effect = "ankle", desc = "Euro step that ignores their defense")
 )
 sig_ready <- function(cr) cr$level >= SIG_LEVEL && !isTRUE(cr$sig_used)
+# What Professor Hoops says in the coach lab. He used to say "Level 3 unlocks your
+# signature move" at every level, which read like a lock even after it was unlocked.
+hoops_line <- function(p) {
+  sg <- sig_moves[[kind_of(p)]]$name %||% "your signature move"
+  if ((p$level %||% 1) >= SIG_LEVEL)
+    sprintf("Professor Hoops: Nice work, coach! %s is unlocked, so use it once a game. Badges come from gym leaders.", sg)
+  else
+    sprintf("Professor Hoops: Keep training! Level %d unlocks %s. Badges come from gym leaders.", SIG_LEVEL, sg)
+}
 
 # ---- Rebounding ---------------------------------------------
 reb_rating  <- function(cr) cr$defense + cr$max_stamina / 2
@@ -1790,6 +1800,12 @@ load_module <- function(f) {
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
+CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
+# Call a character_creation.R helper if it loaded. Any error just skips it.
+cc_hook <- function(f, ...) {
+  if (!CC_ON || !exists(f, mode = "function")) return(character(0))
+  tryCatch(as.character(get(f, mode = "function")(...)), error = function(e) character(0))
+}
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2063,6 +2079,7 @@ server <- function(input, output, session) {
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
+        if (CD_ON) actionButton("cd_open", "Coach lab drills", class = "btn-sig"),
         uiOutput("duo_button"),
         actionButton("to_town", "Back to the map"),
         actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
@@ -2070,8 +2087,11 @@ server <- function(input, output, session) {
         actionButton("reset", "Erase this slot", class = "btn-quiet")
       )
 
+    } else if (rv$stage == "drills") {
+      cd_ui("cd")
+
     } else if (rv$stage == "create") {
-      cc_ui("cc", starter = is.null(isolate(rv$player)))
+      cc_ui("cc", starter = is.null(isolate(rv$player)), init = cc_init(isolate(rv$player), isolate(rv$cc_respec)))
 
     } else if (rv$stage == "duo") {
       tagList(
@@ -2128,7 +2148,7 @@ server <- function(input, output, session) {
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
                     duo = "Run the 2v2", duo_rematch = "Run it back",
-                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", "Yes")
+                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", drills = "Run drills", "Yes")
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
     div(class = "dialog", rv$dialog, btns)
@@ -2220,7 +2240,8 @@ server <- function(input, output, session) {
       s = if (!has) say("Gear shop: Come back once you have a creature, coach.")
           else say(sprintf("Gear shop: Welcome in! You've got %d coins. Want to take a look?", rv$player$coins), "shop"),
       l = if (!has) say("Professor Hoops: Welcome, coach! Ready to pick your first creature?", "lab")
-          else say(sprintf("Professor Hoops: Keep training! Level %d unlocks your signature move. Badges come from gym leaders.", SIG_LEVEL)),
+          else if (CD_ON) say(paste(hoops_line(rv$player), "Want to run some drills?"), "drills")
+          else say(hoops_line(rv$player)),
       g = if (isTRUE(rv$player$rival$active) && runif(1) < 1 / RIVAL_EVERY) start_battle(rv$player$rival$name, rival = TRUE)
           else if (runif(1) < 0.15) start_battle(NULL)
     )
@@ -2262,6 +2283,7 @@ server <- function(input, output, session) {
     if (is.null(act)) return()
     if (act == "lab")    rv$stage <- "pick"
     if (act == "center") rv$stage <- "hub"
+    if (act == "drills") { rv$cd_from <- "town"; rv$stage <- "drills" }
     if (act == "shop")   rv$stage <- "shop"
     if (act == "rae")    start_battle("Rookie Rae")
     if (act %in% c("duo", "duo_rematch")) start_duo("The Bash Brothers", id = "D")
@@ -2384,13 +2406,17 @@ server <- function(input, output, session) {
 
   # ---- Character creation (character_creation.R) ----
   rv$cc_open <- 0
-  open_create <- function() { rv$cc_open <- rv$cc_open + 1; rv$stage <- "create" }
+  rv$cc_respec <- NULL
+  open_create <- function(respec = NULL) { rv$cc_respec <- respec; rv$cc_open <- rv$cc_open + 1; rv$stage <- "create" }
   if (CC_ON) {
+    cc_save <- function(p) { rv$player <- p; save_game(p) }
     observeEvent(input$cc_open, if (cc_squad_has_room(rv$player)) open_create())
     cc_server("cc",
       player  = reactive(rv$player),
       starter = reactive(is.null(rv$player)),
       opened  = reactive(rv$cc_open),
+      respec  = reactive(rv$cc_respec),
+      set_player = cc_save,
       done = function(cr) {
         if (is.null(rv$player)) {
           rv$player <- cr
@@ -2404,7 +2430,20 @@ server <- function(input, output, session) {
           rv$stage <- "hub"
         }
       },
-      cancel = function() rv$stage <- if (is.null(rv$player)) "pick" else "hub")
+      cancel = function() {
+        back <- if (is.null(rv$player)) "pick" else if (!is.null(rv$cc_respec)) "drills" else "hub"
+        rv$cc_respec <- NULL; rv$stage <- back
+      })
+  }
+
+  # ---- Coach lab drills (coach_drills.R) ----
+  rv$cd_from <- "town"
+  if (CD_ON) {
+    observeEvent(input$cd_open, { rv$cd_from <- "hub"; rv$stage <- "drills" })
+    cd_server("cd", player = reactive(rv$player),
+      set_player = function(p) { rv$player <- p; save_game(p) },
+      back = function() rv$stage <- rv$cd_from,
+      open_respec = if (CC_ON) function(i) open_create(i) else NULL)
   }
 
   # ---- Battles ----
@@ -2440,6 +2479,7 @@ server <- function(input, output, session) {
       sprintf("%s sends out %s (Lv %d)!", trainer, rv$cpu$name, rv$cpu$level)
     }
     rv$log <- c(persona_line(rv$cpu), rv$log)
+    rv$log <- c(cc_hook("cc_home_line", p, rv$map), rv$log)
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "battle"
   }
@@ -2535,6 +2575,7 @@ server <- function(input, output, session) {
              else COIN_REWARD$wild
     p$coins <- p$coins + coins
     lines <- c(lines, sprintf("+%d coins (you have %d)", coins, p$coins))
+    if (won) lines <- c(lines, cc_hook("cc_celebrate_line", p))
 
     if (won && !is.null(rv$opponent_id)) {
       p$beaten <- unique(c(p$beaten, rv$opponent_id))
@@ -2678,6 +2719,7 @@ server <- function(input, output, session) {
                       who, rv$cpus[[1]]$name, rv$cpus[[1]]$level,
                       rv$cpus[[2]]$name, rv$cpus[[2]]$level, DUO_TARGET)
     rv$log <- c(persona_line(rv$cpus[[2]]), persona_line(rv$cpus[[1]]), rv$log)
+    rv$log <- c(cc_hook("cc_home_line", rv$player, rv$map), rv$log)
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "duo"
   }
@@ -2777,6 +2819,7 @@ server <- function(input, output, session) {
     if (won && !is.null(rv$opponent_id)) a$beaten <- unique(c(a$beaten, rv$opponent_id))
     a$bench[[1]] <- b
     lines <- c(lines, sprintf("+%d coins (you have %d)", coins, a$coins))
+    if (won) lines <- c(lines, cc_hook("cc_celebrate_line", a))
     rv$summary <- lines
     rv$player <- a
     save_game(a)

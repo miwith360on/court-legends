@@ -21,7 +21,8 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Two gyms:** Splash (shooting) and Blur (speed), each with its own playstyle to read and a badge to earn
 - **Progression with no cap:** stats grow from what you practice; each point costs more the higher it gets
 - **Recruiting and squad:** beat wild creatures, try to recruit them, swap your active creature at any Coach Center
-- **Character creation:** name your own creature, pick its play style (which sets its signature move) and spend 60 stat points. Start a new game with one, or add one to your bench at any Coach Center. Two ready-made picks, Northern Static (playmaker) and Frostbite (lockdown defender), load with one tap. Lives in its own file, `character_creation.R`
+- **Character creation:** name your own creature, pick its play style (which sets its signature move), its position (Guard, Wing or Big), a home court and a win celebration, then spend 60 stat points with coach's tips as you go. No stat can start maxed: the cap is 80, or 85 for your position's main stat, and stats keep growing as you play. Start a new game with one, or add one to your bench at any Coach Center. Two ready-made picks, Northern Static (playmaker) and Frostbite (lockdown defender), load with one tap. A created creature can reset its starting stats after two coach lab drills (one offense, one defense). Lives in its own file, `character_creation.R`
+- **Coach lab drills:** Professor Hoops runs drills for any creature on your squad: shooting, ball-handling, block, steal and conditioning. You earn one drill per game you finish and can bank 3. Drills add practice (the same practice games add) and a little XP. Lives in its own file, `coach_drills.R`
 - **Coins and gear shop:** Speed Shoes, Shooter Sleeve, Lockdown Gloves, Headband, Gatorade
 - **Save files:** progress saves automatically after every battle
 
