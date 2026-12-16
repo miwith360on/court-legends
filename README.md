@@ -23,6 +23,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Recruiting and squad:** beat wild creatures, try to recruit them, swap your active creature at any Coach Center
 - **Coins and gear shop:** Speed Shoes, Shooter Sleeve, Lockdown Gloves, Headband, Gatorade
 - **Save files:** progress saves automatically after every battle
+- **Game Boy battle look:** 1v1 and 2v2 battles drawn like an old Game Boy game, with pixel sprites and a typing text box (`gameboy_battle.R`). Switch between it and the classic look from the Coach Center or under any battle
 
 ## Creatures
 
@@ -42,6 +43,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 ## Under the hood
 
 - The world maps are character grids in R; each letter is a tile drawn as SVG.
+- Battle sprites are 40x40 pixel grids in R, drawn as SVG the same way.
 - Every shot is a probability computed from the two creatures' stats, then rolled with `runif()`.
 - Game state lives in Shiny `reactiveValues`; progress is saved with `saveRDS()`.
 - Gym difficulty was tuned by simulating hundreds of battles in R.

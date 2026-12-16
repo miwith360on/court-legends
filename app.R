@@ -1398,7 +1398,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.10"
+CL_VERSION <- "1.11"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1413,6 +1413,8 @@ CREDITS <- list(
   list(head = "Also featuring",
        lines = c("Professor Hoops", "Rookie Rae",
                  "Every streetballer from Rookie Town to Riverside")),
+  list(head = "Pixel art",
+       lines = c("Game Boy battle sprites", "Art made with AI help")),
   list(head = "Built with",
        lines = "PACKAGES"),   # filled in from the packages this copy of the game uses
   list(head = "Hosting and saves",
@@ -1845,6 +1847,7 @@ CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_se
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
+GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2127,6 +2130,7 @@ server <- function(input, output, session) {
         if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
         if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
+        if (GB_ON) actionButton("gb_look", gb_look_label(rv), class = "btn-sig"),
         actionButton("to_town", "Back to the map"),
         actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
         actionButton("to_title", "Switch save slot", class = "btn-quiet"),
@@ -2147,11 +2151,13 @@ server <- function(input, output, session) {
       cc_ui("cc", starter = is.null(isolate(rv$player)), init = cc_init(isolate(rv$player), isolate(rv$cc_respec)))
 
     } else if (rv$stage == "duo") {
+      if (GB_ON && gb_on(rv)) return(gb_screen_2v2())
       tagList(
         uiOutput("duo_banner"),
         uiOutput("duo_cards"),
         uiOutput("duo_controls"),
-        div(class = "log", uiOutput("log"))
+        div(class = "log", uiOutput("log")),
+        if (GB_ON) actionButton("gb_look", "Switch to the Game Boy look", class = "btn-quiet")
       )
 
     } else if (rv$stage == "shop") {
@@ -2164,6 +2170,7 @@ server <- function(input, output, session) {
       )
 
     } else {
+      if (GB_ON && gb_on(rv)) return(gb_screen_1v1(isolate(rv$player)))
       tagList(
         uiOutput("boss_banner"),
         uiOutput("cards"),
@@ -2180,7 +2187,8 @@ server <- function(input, output, session) {
               actionButton(paste0("df_", d), def_moves[[d]]$label, class = "btn-def")),
             ds_call("ds_button", NULL, isolate(rv$player))),
         uiOutput("result"),
-        div(class = "log", uiOutput("log"))
+        div(class = "log", uiOutput("log")),
+        if (GB_ON) actionButton("gb_look", "Switch to the Game Boy look", class = "btn-quiet")
       )
     }
   })
@@ -2780,6 +2788,9 @@ server <- function(input, output, session) {
   DUO_TARGET <- 21
 
   team_pts <- function(tm) sum(sapply(tm, function(x) x$points))
+
+  # Game Boy battle look (gameboy_battle.R)
+  if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
 
   start_duo <- function(trainer = NULL, id = NULL) {
     p <- rv$player
