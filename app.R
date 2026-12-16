@@ -1,5 +1,5 @@
 # ============================================================
-# Court Legends  v1.8  -  Player Stats screen (built in Claude Duet)
+# Court Legends  v1.9  -  Character creation, drills and stat resets (built in Claude Duet)
 # Run in RStudio: open this file and click "Run App", or in the Console:
 #   shiny::runApp('C:/Users/Kqumo/Documents/court_legends_2')
 #
@@ -24,6 +24,9 @@ library(shiny)
 
 SAVE_FILE <- "court_legends_save.rds"
 `%||%` <- function(a, b) if (is.null(a)) b else a
+# A creature's species (what it plays like). Created creatures have their own
+# name, so the species lives in $species; everyone else is named after theirs.
+kind_of <- function(cr) cr$species %||% cr$name
 
 # ---- Species (starting stats) -------------------------------
 species <- list(
@@ -65,7 +68,8 @@ upgrade_save <- function(p) {
 # ---- Squad -----------------------------------------------------
 # The active creature carries the coach's stuff (coins, gear, badges...).
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
-COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used")
+COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
+                  "cd_seen")   # cd_seen: games already turned into coach lab drills (coach_drills.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -165,12 +169,38 @@ sig_moves <- list(
                    effect = "ankle", desc = "Euro step that ignores their defense")
 )
 sig_ready <- function(cr) cr$level >= SIG_LEVEL && !isTRUE(cr$sig_used)
+# What Professor Hoops says in the coach lab. He used to say "Level 3 unlocks your
+# signature move" at every level, which read like a lock even after it was unlocked.
+hoops_line <- function(p) {
+  sg <- sig_moves[[kind_of(p)]]$name %||% "your signature move"
+  if ((p$level %||% 1) >= SIG_LEVEL)
+    sprintf("Professor Hoops: Nice work, coach! %s is unlocked, so use it once a game. Badges come from gym leaders.", sg)
+  else
+    sprintf("Professor Hoops: Keep training! Level %d unlocks %s. Badges come from gym leaders.", SIG_LEVEL, sg)
+}
 
 # ---- Rebounding ---------------------------------------------
 reb_rating  <- function(cr) cr$defense + cr$max_stamina / 2
 oreb_chance <- function(att, def) {
   tired <- if (att$stamina < 30) 0.10 else 0
-  max(0.10, min(0.45, 0.25 + (reb_rating(att) - reb_rating(def)) / 250 - tired))
+  king  <- ds_call("ds_oreb_mod", 0, att, def)   # Rebounding King (defense_specialists.R)
+  max(0.10, min(0.45 + max(0, king), 0.25 + (reb_rating(att) - reb_rating(def)) / 250 - tired + king))
+}
+
+# ---- Defense specialists hook (defense_specialists.R) ---------
+# Calls a helper from that file if it loaded. If it didn't, or the helper
+# errors, the game carries on as if there were no specialties.
+ds_call <- function(f, default, ...) {
+  if (!isTRUE(get0("DS_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
+
+# ---- Loadouts hook (loadouts.R) -------------------------------
+# Same idea: if loadouts.R didn't load, every creature carries Jumper, Three,
+# Drive and its signature move, as before.
+lo_call <- function(f, default, ...) {
+  if (!isTRUE(get0("LO_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 
 # ---- Battle logic -------------------------------------------
@@ -185,27 +215,41 @@ clamp <- function(x) max(0.05, min(0.95, x))
 resolve_possession <- function(att, def, off_move, def_move) {
   out <- list(made = NA, stolen = FALSE, oreb = FALSE)
   is_sig <- off_move == "Sig"
-  sig    <- if (is_sig) sig_moves[[att$name]] else NULL
+  sig    <- if (is_sig) sig_moves[[kind_of(att)]] else NULL
+  # A move learned in loadouts.R plays like one of the starting moves (off_key)
+  lm      <- if (is_sig) NULL else lo_call("lo_move", NULL, off_move)
+  off_key <- if (!is.null(lm)) lm$like else off_move
+  # A defense specialty plays like Contest, Block or Steal, only stronger
+  sp <- ds_call("ds_spec", NULL, def_move)
+  if (!is.null(sp)) { out$spec <- def_move; def_move <- sp$base }
+  dcost <- if (!is.null(sp)) sp$cost else def_moves[[def_move]]$cost
+  # Cold Front from their last trip: this possession only
+  chill <- att$chill %||% 0
+  att$chill <- NULL
 
   # Defense setup
   if (def_move == "Rest") {
     def$stamina <- min(def$max_stamina, def$stamina + 20)
     dtxt <- sprintf("%s rests on D", def$name)
     dmod <- 0.05
-  } else if (def$stamina < def_moves[[def_move]]$cost) {
-    dtxt <- sprintf("%s is too tired to %s", def$name, tolower(def_move))
+  } else if (def$stamina < dcost) {
+    dtxt <- sprintf("%s is too tired to %s", def$name, if (!is.null(sp)) sp$name else tolower(def_move))
     dmod <- 0.05
     def_move <- "Tired"
+    sp <- NULL; out$spec <- NULL
   } else {
-    def$stamina <- def$stamina - def_moves[[def_move]]$cost
-    dtxt <- switch(def_move,
+    def$stamina <- def$stamina - dcost
+    dtxt <- if (!is.null(sp)) sprintf("%s uses %s", def$name, toupper(sp$name)) else
+            switch(def_move,
                    Contest = sprintf("%s contests", def$name),
                    Block   = sprintf("%s goes for the block", def$name),
                    Steal   = sprintf("%s goes for the steal", def$name))
-    dmod <- switch(def_move,
-                   Contest = if (off_move == "Drive") -0.04 else -0.10,   # a hand up barely slows a drive
-                   Block   = if (off_move %in% names(block_mod)) block_mod[[off_move]] else 0,
+    dmod <- if (!is.null(sp$dmod)) ds_call("ds_def_mod", 0, sp, off_key, att) else
+            switch(def_move,
+                   Contest = if (off_key == "Drive") -0.04 else -0.10,   # a hand up barely slows a drive
+                   Block   = if (off_key %in% names(block_mod)) block_mod[[off_key]] else 0,
                    Steal   = 0)
+    if (!is.null(sp$chill)) att$chill <- sp$chill   # Cold Front lingers on their next shot
   }
   out$def_move <- def_move
 
@@ -216,7 +260,8 @@ resolve_possession <- function(att, def, off_move, def_move) {
     return(c(out, list(att = att, def = def, msg = msg)))
   }
 
-  m <- if (is_sig) sig else moves[[off_move]]
+  m <- if (is_sig) sig else if (!is.null(lm)) lm else moves[[off_move]]
+  if (is.null(m)) { off_move <- "Jumper"; m <- moves$Jumper }   # unknown move: plays as a jumper
   move_name <- if (is_sig) toupper(sig$name) else off_move
   if (att$stamina < m$cost) {
     msg <- sprintf("%s is too tired for a %s! Turnover.", att$name, move_name)
@@ -227,15 +272,16 @@ resolve_possession <- function(att, def, off_move, def_move) {
   if (is_sig && identical(sig$effect, "ankle")) {
     dmod <- 0
     dtxt <- paste(dtxt, "but gets their ankles broken")
-  } else if (def_move == "Block" && is_sig) {
+  } else if (def_move == "Block" && is_sig && is.null(sp)) {
     dmod <- -0.15
   }
 
   # Steal attempt
   if (def_move == "Steal" && !(is_sig && identical(sig$effect, "ankle"))) {
     # Drives are easiest to pick off; catch-and-shoot jumpers are hardest
-    steal_mult <- switch(if (is_sig) "Sig" else off_move, Drive = 1.3, Jumper = 0.6, Three = 0.6, 1)
-    p_steal <- max(0.05, min(0.45, (0.20 + (def$speed - att$speed) / 300) * steal_mult))
+    steal_mult <- switch(if (is_sig) "Sig" else off_key, Drive = 1.3, Jumper = 0.6, Three = 0.6, 1)
+    p_steal <- max(0.05, min(sp$steal_cap %||% 0.45,
+                             (0.20 + (def$speed - att$speed) / 300) * steal_mult * (sp$steal_boost %||% 1)))
     if (runif(1) < p_steal) {
       att$stamina <- att$stamina - ceiling(m$cost / 2)
       out$stolen <- TRUE
@@ -243,13 +289,16 @@ resolve_possession <- function(att, def, off_move, def_move) {
                      dtxt, att$name, p_steal * 100)
       return(c(out, list(att = att, def = def, msg = msg)))
     }
-    dmod <- 0.10
+    dmod <- sp$gamble %||% 0.10
     dtxt <- paste(dtxt, "and gambles wrong")
   }
 
+  # A learned move's edge or weakness against this defense
+  if (!is.null(lm$vs[[def_move]])) dmod <- dmod + lm$vs[[def_move]]
+
   # The shot
   att$stamina <- att$stamina - m$cost
-  chance <- clamp(make_chance(att, def, m) + dmod)
+  chance <- clamp(make_chance(att, def, m) + dmod - chill)
   made   <- runif(1) < chance
   out$made <- made
 
@@ -267,9 +316,12 @@ resolve_possession <- function(att, def, off_move, def_move) {
   }
   msg <- sprintf("%s. %s uses %s... %s (%.0f%% shot)",
                  dtxt, att$name, move_name, result, chance * 100)
+  if (chill > 0) msg <- paste(msg, sprintf("(Still cold from the Cold Front: -%.0f%%)", chill * 100))
 
   # Rebound on a miss
-  if (!made) {
+  if (!made && isTRUE(sp$no_oreb)) {
+    msg <- paste(msg, sprintf("%s boxes out and grabs the board.", def$name))
+  } else if (!made) {
     p_oreb <- oreb_chance(att, def)
     if (runif(1) < p_oreb) {
       out$oreb <- TRUE
@@ -472,8 +524,8 @@ cpu_pick <- function(cpu, player, ctx = NULL) {
   }
 
   # signature: most save it for crunch time; hotheads fire it right away
-  if (sig_ready(cpu) && sig_moves[[cpu$name]]$cost <= cpu$stamina) {
-    sm <- sig_moves[[cpu$name]]
+  if (sig_ready(cpu) && sig_moves[[kind_of(cpu)]]$cost <= cpu$stamina) {
+    sm <- sig_moves[[kind_of(cpu)]]
     sv <- clamp(make_chance(cpu, player, sm)) * sm$pts
     if (identical(cpu$persona, "Hothead")) {
       value["Sig"] <- sv + 0.3
@@ -489,7 +541,7 @@ cpu_pick <- function(cpu, player, ctx = NULL) {
             (grepl("hunting a three", think) && out == "Three")
     if (!fits) think <- NULL
   }
-  if (out == "Sig") think <- sprintf("%s was saving %s for this moment...", cpu$name, sig_moves[[cpu$name]]$name)
+  if (out == "Sig") think <- sprintf("%s was saving %s for this moment...", cpu$name, sig_moves[[kind_of(cpu)]]$name)
   attr(out, "think") <- think
   out
 }
@@ -604,7 +656,7 @@ safe_save <- function(x) {
     if (is.list(v)) return(all(vapply(v, ok, logical(1))))
     is.null(v) || is.numeric(v) || is.character(v) || is.logical(v)
   }
-  is.list(x) && ok(x) && is.character(x$name) && x$name %in% names(species) && is.numeric(x$level)
+  is.list(x) && ok(x) && is.character(x$name) && kind_of(x) %in% names(species) && is.numeric(x$level)
 }
 decode_save_json <- function(js) {
   p <- tryCatch(jsonlite::unserializeJSON(js), error = function(e) NULL)
@@ -751,7 +803,7 @@ hub_card <- function(p) {
       div(class = "row-label", "XP ", strong(sprintf("%d / %d", p$xp, need))),
       bar(p$xp / need, "#ffd166"),
       div(class = "sig-line",
-          sprintf("Signature: %s - %s", sig_moves[[p$name]]$name, sig_moves[[p$name]]$desc),
+          sprintf("Signature: %s - %s", sig_moves[[kind_of(p)]]$name, sig_moves[[kind_of(p)]]$desc),
           if (p$level < SIG_LEVEL) span(class = "locked", sprintf(" (unlocks at Lv %d)", SIG_LEVEL))
           else span(class = "unlocked", " (unlocked)")),
       stat_row("Shooting", p$shooting, p$train$shooting, train_need(p$shooting)),
@@ -767,7 +819,7 @@ move_label <- function(m) {
 }
 
 sig_button <- function(p) {
-  s <- sig_moves[[p$name]]
+  s <- sig_moves[[kind_of(p)]]
   if (p$level < SIG_LEVEL) {
     btn <- actionButton("mv_Sig", sprintf("%s (unlocks at Lv %d)", s$name, SIG_LEVEL), class = "btn-sig")
     btn$attribs$disabled <- "disabled"
@@ -1346,7 +1398,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.8"
+CL_VERSION <- "1.10"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1585,7 +1637,7 @@ ST_ATTRS <- list(
 )
 
 st_attributes <- function(p) {
-  base  <- st_base(p$name)
+  base  <- p$base %||% st_base(p$species %||% p$name)
   bonus <- st_bonus(p)
   vals  <- vapply(ST_ATTRS, function(a) st_num(p[[a$key]]), numeric(1))
   # One shared scale, so the bars compare fairly with each other
@@ -1624,7 +1676,7 @@ st_progress <- function(p) {
   n_beat <- length(unique(p$beaten %||% character(0)))
   n_tr   <- st_trainer_total()
 
-  sig <- st_get("sig_moves")[[p$name %||% ""]]
+  sig <- st_get("sig_moves")[[p$species %||% p$name %||% ""]]
   sig_lvl <- st_get("SIG_LEVEL", ifnotfound = NA)
   sig_line <- if (!is.null(sig)) {
     unlocked <- is.na(sig_lvl) || st_num(p$level, 1) >= sig_lvl
@@ -1777,6 +1829,26 @@ stats_server <- function(input, output, get_player) {
       title = NULL, easyClose = TRUE, size = "m",
       footer = modalButton("Close")))
   })
+}
+
+# ---- Feature modules (each in its own file) ----------------------------
+# A module that fails to load is skipped, so the rest of the game still runs.
+# Module files load into the same place as this file. RStudio's Run App and
+# shinyapps.io run app.R in its own environment, not the global one, so a module
+# loaded into the global environment couldn't see species, train_need and the rest.
+load_module <- function(f) {
+  if (!file.exists(f)) return(FALSE)
+  tryCatch({ source(f, local = parent.env(environment())); TRUE },
+           error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
+}
+CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
+CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
+DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
+LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
+# Call a character_creation.R helper if it loaded. Any error just skips it.
+cc_hook <- function(f, ...) {
+  if (!CC_ON || !exists(f, mode = "function")) return(character(0))
+  tryCatch(as.character(get(f, mode = "function")(...)), error = function(e) character(0))
 }
 
 server <- function(input, output, session) {
@@ -2025,6 +2097,7 @@ server <- function(input, output, session) {
         sprintf("%s  (SHT %d | SPD %d | DEF %d | STA %d)",
                 n, s$shooting, s$speed, s$defense, s$stamina)
       }))
+      if (CC_ON) choices <- c(choices, "Create your own (name it and pick its stats)" = "custom")
       div(class = "card",
           h3("Choose your creature"),
           radioButtons("pick", NULL, choices = choices),
@@ -2049,12 +2122,29 @@ server <- function(input, output, session) {
         uiOutput("squad"),
         actionButton("find", "Quick battle"),
         stats_button(),
+        if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
+        if (CD_ON) actionButton("cd_open", "Coach lab drills", class = "btn-sig"),
+        if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
+        if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
         actionButton("to_town", "Back to the map"),
         actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
         actionButton("to_title", "Switch save slot", class = "btn-quiet"),
         actionButton("reset", "Erase this slot", class = "btn-quiet")
       )
+
+    } else if (rv$stage == "drills") {
+      tagList(cd_ui("cd"),
+              if (DS_ON) actionButton("ds_open_lab", "Defense specialties", class = "btn-sig"))
+
+    } else if (rv$stage == "specialists") {
+      ds_ui("ds")
+
+    } else if (rv$stage == "loadout") {
+      lo_ui("lo")
+
+    } else if (rv$stage == "create") {
+      cc_ui("cc", starter = is.null(isolate(rv$player)), init = cc_init(isolate(rv$player), isolate(rv$cc_respec)))
 
     } else if (rv$stage == "duo") {
       tagList(
@@ -2080,14 +2170,15 @@ server <- function(input, output, session) {
         uiOutput("phase_css"),
         uiOutput("phase_label"),
         div(class = "off-group",
-            lapply(setdiff(names(moves), "Rest"), function(m)
-              actionButton(paste0("mv_", m), move_label(m))),
-            sig_button(isolate(rv$player)),
+            lapply(lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), isolate(rv$player)), function(m)
+              actionButton(paste0("mv_", m), if (m %in% names(moves)) move_label(m) else lo_call("lo_label", m, m))),
+            if (lo_call("lo_carries_sig", TRUE, isolate(rv$player))) sig_button(isolate(rv$player)),
             actionButton("mv_Rest", move_label("Rest")),
             actionButton("mv_Drink", "Gatorade (+40 stamina)", class = "btn-drink")),
         div(class = "def-group",
             lapply(names(def_moves), function(d)
-              actionButton(paste0("df_", d), def_moves[[d]]$label, class = "btn-def"))),
+              actionButton(paste0("df_", d), def_moves[[d]]$label, class = "btn-def")),
+            ds_call("ds_button", NULL, isolate(rv$player))),
         uiOutput("result"),
         div(class = "log", uiOutput("log"))
       )
@@ -2111,7 +2202,7 @@ server <- function(input, output, session) {
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
                     duo = "Run the 2v2", duo_rematch = "Run it back",
-                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", "Yes")
+                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", drills = "Run drills", "Yes")
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
     div(class = "dialog", rv$dialog, btns)
@@ -2203,7 +2294,8 @@ server <- function(input, output, session) {
       s = if (!has) say("Gear shop: Come back once you have a creature, coach.")
           else say(sprintf("Gear shop: Welcome in! You've got %d coins. Want to take a look?", rv$player$coins), "shop"),
       l = if (!has) say("Professor Hoops: Welcome, coach! Ready to pick your first creature?", "lab")
-          else say(sprintf("Professor Hoops: Keep training! Level %d unlocks your signature move. Badges come from gym leaders.", SIG_LEVEL)),
+          else if (CD_ON) say(paste(hoops_line(rv$player), "Want to run some drills?"), "drills")
+          else say(hoops_line(rv$player)),
       g = if (isTRUE(rv$player$rival$active) && runif(1) < 1 / RIVAL_EVERY) start_battle(rv$player$rival$name, rival = TRUE)
           else if (runif(1) < 0.15) start_battle(NULL)
     )
@@ -2245,6 +2337,7 @@ server <- function(input, output, session) {
     if (is.null(act)) return()
     if (act == "lab")    rv$stage <- "pick"
     if (act == "center") rv$stage <- "hub"
+    if (act == "drills") { rv$cd_from <- "town"; rv$stage <- "drills" }
     if (act == "shop")   rv$stage <- "shop"
     if (act == "rae")    start_battle("Rookie Rae")
     if (act %in% c("duo", "duo_rematch")) start_duo("The Bash Brothers", id = "D")
@@ -2304,7 +2397,9 @@ server <- function(input, output, session) {
   })
 
   # ---- Hub ----
-  output$hub <- renderUI({ req(rv$player); tagList(hub_card(rv$player), rival_card(rv$player)) })
+  output$hub <- renderUI({ req(rv$player); tagList(hub_card(rv$player), rival_card(rv$player),
+                                                   if (DS_ON) div(class = "stats", ds_call("ds_hub_line", NULL, rv$player)),
+                                                   if (LO_ON) div(class = "stats", lo_call("lo_hub_line", NULL, rv$player))) })
 
   output$squad <- renderUI({
     p <- rv$player
@@ -2319,7 +2414,7 @@ server <- function(input, output, session) {
               div(div(class = "name", sprintf("%s  Lv %d", cr$name, cr$level)),
                   div(class = "desc", sprintf("SHT %d | SPD %d | DEF %d | STA %d  |  Signature: %s",
                                               cr$shooting, cr$speed, cr$defense, cr$max_stamina,
-                                              sig_moves[[cr$name]]$name))),
+                                              sig_moves[[kind_of(cr)]]$name))),
               div(if (i == 1) span(class = "stats", "2v2 partner  ")
                   else tags$button(class = "btn btn-quiet", "Make 2v2 partner",
                                    onclick = sprintf("Shiny.setInputValue('partner', %d, {priority:'event'})", i)),
@@ -2357,6 +2452,7 @@ server <- function(input, output, session) {
 
   # ---- New game (from the coach lab) ----
   observeEvent(input$start, {
+    if (identical(input$pick, "custom")) { open_create(); return() }
     rv$player <- new_creature(input$pick)
     save_game(rv$player)
     rv$stage <- "town"
@@ -2364,12 +2460,72 @@ server <- function(input, output, session) {
                 input$pick))
   })
 
+  # ---- Character creation (character_creation.R) ----
+  rv$cc_open <- 0
+  rv$cc_respec <- NULL
+  open_create <- function(respec = NULL) { rv$cc_respec <- respec; rv$cc_open <- rv$cc_open + 1; rv$stage <- "create" }
+  if (CC_ON) {
+    cc_save <- function(p) { rv$player <- p; save_game(p) }
+    observeEvent(input$cc_open, if (cc_squad_has_room(rv$player)) open_create())
+    cc_server("cc",
+      player  = reactive(rv$player),
+      starter = reactive(is.null(rv$player)),
+      opened  = reactive(rv$cc_open),
+      respec  = reactive(rv$cc_respec),
+      set_player = cc_save,
+      done = function(cr) {
+        cr <- ds_call("ds_on_new", cr, cr)   # Frostbite starts with Super Steals
+        if (is.null(rv$player)) {
+          rv$player <- cr
+          save_game(cr)
+          rv$stage <- "town"
+          say(sprintf("Professor Hoops: %s, huh? Never seen one like it. It's all yours, coach. Rookie Rae is on the court looking for a game.", cr$name))
+        } else {
+          p <- cc_add_to_squad(rv$player, cr)
+          rv$player <- p
+          save_game(p)
+          rv$stage <- "hub"
+        }
+      },
+      cancel = function() {
+        back <- if (is.null(rv$player)) "pick" else if (!is.null(rv$cc_respec)) "drills" else "hub"
+        rv$cc_respec <- NULL; rv$stage <- back
+      })
+  }
+
+  # ---- Coach lab drills (coach_drills.R) ----
+  rv$cd_from <- "town"
+  if (CD_ON) {
+    observeEvent(input$cd_open, { rv$cd_from <- "hub"; rv$stage <- "drills" })
+    cd_server("cd", player = reactive(rv$player),
+      set_player = function(p) { rv$player <- p; save_game(p) },
+      back = function() rv$stage <- rv$cd_from,
+      open_respec = if (CC_ON) function(i) open_create(i) else NULL)
+  }
+
+  # ---- Defense specialties (defense_specialists.R) ----
+  rv$ds_from <- "hub"
+  if (DS_ON) {
+    observeEvent(input$ds_open, { rv$ds_from <- "hub"; rv$stage <- "specialists" })
+    observeEvent(input$ds_open_lab, { rv$ds_from <- "drills"; rv$stage <- "specialists" })
+    ds_server("ds", player = reactive(rv$player),
+      set_player = function(p) { rv$player <- p; save_game(p) },
+      back = function() rv$stage <- rv$ds_from)
+  }
+  if (LO_ON) {
+    observeEvent(input$lo_open, rv$stage <- "loadout")
+    lo_server("lo", player = reactive(rv$player),
+      set_player = function(p) { rv$player <- p; save_game(p) },
+      back = function() rv$stage <- "hub")
+  }
+
   # ---- Battles ----
   start_battle <- function(trainer = NULL, id = NULL, rival = FALSE) {
     p <- rv$player
     p$points  <- 0
     p$stamina <- p$max_stamina
     p$sig_used <- FALSE
+    p <- ds_call("ds_fresh", p, p)
     rv$player <- p
     tr <- if (!is.null(id)) TRAINERS[[id]] else NULL
     rv$is_rival <- rival
@@ -2382,6 +2538,8 @@ server <- function(input, output, session) {
       rv$cpu <- make_cpu(p$level + (tr$bonus %||% 1), kind = tr$kind, style = tr$style,
                          boost = tr$boost %||% 0, boost_stat = tr$boost_stat %||% "shooting")
     }
+    rv$cpu <- ds_call("ds_cpu_setup", rv$cpu, rv$cpu, id)   # gym leaders have a specialty
+    rv$cpu <- lo_call("lo_cpu", rv$cpu, rv$cpu)               # same 4-move limit as you
     rv$target   <- tr$target %||% 11
     rv$opponent <- trainer
     rv$opponent_id <- id
@@ -2397,6 +2555,7 @@ server <- function(input, output, session) {
       sprintf("%s sends out %s (Lv %d)!", trainer, rv$cpu$name, rv$cpu$level)
     }
     rv$log <- c(persona_line(rv$cpu), rv$log)
+    rv$log <- c(cc_hook("cc_home_line", p, rv$map), rv$log)
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "battle"
   }
@@ -2413,6 +2572,7 @@ server <- function(input, output, session) {
             else if (rv$phase == "offense") ".def-group" else ".off-group"
     if (isTRUE(rv$player$sig_used)) hide <- paste0(hide, ", #mv_Sig")
     if ((rv$player$drinks %||% 0) < 1) hide <- paste0(hide, ", #mv_Drink")
+    if (is.null(ds_call("ds_ready", NULL, rv$player))) hide <- paste0(hide, ", #df_Spec")
     tags$style(HTML(paste(hide, "{ display: none; }")))
   })
 
@@ -2422,7 +2582,8 @@ server <- function(input, output, session) {
       tagList(last_play(rv$log), div(class = "phase phase-off", "\U0001F3C0 Your ball: pick a shot"))
     } else {
       tagList(last_play(rv$log), div(class = "phase phase-def",
-          sprintf("\U0001F6E1 %s has the ball: pick your defense", rv$cpu$name)))
+          sprintf("\U0001F6E1 %s has the ball: pick your defense", rv$cpu$name)),
+          div(class = "stats", ds_call("ds_status_line", NULL, rv$player)))
     }
   })
 
@@ -2482,8 +2643,8 @@ server <- function(input, output, session) {
   end_battle <- function(p, cpu, winner) {
     won  <- winner == "player"
     done <- finish_battle(p, cpu, won = won)
+    lines <- c(done$lines, lo_call("lo_level_line", character(0), p, done$player))
     p <- done$player
-    lines <- done$lines
     tr <- if (!is.null(rv$opponent_id)) TRAINERS[[rv$opponent_id]] else NULL
 
     coins <- if (!won) COIN_REWARD$loss
@@ -2492,6 +2653,7 @@ server <- function(input, output, session) {
              else COIN_REWARD$wild
     p$coins <- p$coins + coins
     lines <- c(lines, sprintf("+%d coins (you have %d)", coins, p$coins))
+    if (won) lines <- c(lines, cc_hook("cc_celebrate_line", p))
 
     if (won && !is.null(rv$opponent_id)) {
       p$beaten <- unique(c(p$beaten, rv$opponent_id))
@@ -2516,23 +2678,27 @@ server <- function(input, output, session) {
   }
 
   # Your ball: offense buttons
-  lapply(c(names(moves), "Sig"), function(m) {
+  lapply(c(names(moves), "Sig", lo_call("lo_new_names", character(0))), function(m) {
     observeEvent(input[[paste0("mv_", m)]], {
       if (rv$stage != "battle" || !is.null(rv$winner) || rv$phase != "offense") return()
       if (m == "Sig" && !sig_ready(rv$player)) return()
+      if (!lo_call("lo_can_use", m %in% c(names(moves), "Sig"), rv$player, m)) return()   # not in the loadout
+      rk <- lo_call("lo_like", m, m)   # a learned move reads like the move it's based on
 
       dm  <- cpu_def_pick(rv$cpu, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_off))
-      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      dm  <- ds_call("ds_cpu_def", dm, rv$cpu, dm)
+      rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
       r   <- resolve_possession(rv$player, rv$cpu, m, dm)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       p   <- r$att
-      cpu <- r$def
+      cpu <- ds_call("ds_tick", r$def, r$def, !is.null(r$spec))
       if (m == "Sig") p$sig_used <- TRUE
-      if (m %in% names(COUNTER)) p$moves_used[[m]] <- (p$moves_used[[m]] %||% 0) + 1
+      if (rk %in% names(COUNTER)) p$moves_used[[rk]] <- (p$moves_used[[rk]] %||% 0) + 1
 
       p$train$stamina <- p$train$stamina + 1
       if (m == "Rest") p$train$stamina <- p$train$stamina + 1
-      mt <- if (m == "Sig") list(stat = sig_moves[[p$name]]$stat, try = 3, make = 2) else move_train[[m]]
+      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(p)]]$stat, try = 3, make = 2)
+            else move_train[[m]] %||% lo_call("lo_train", NULL, m)
       if (!is.null(mt) && !is.na(r$made)) {
         p$train[[mt$stat]] <- p$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
       }
@@ -2562,17 +2728,20 @@ server <- function(input, output, session) {
     rv$phase  <- "defense"
   })
 
-  # Their ball: defense buttons
-  lapply(names(def_moves), function(d) {
-    observeEvent(input[[paste0("df_", d)]], {
+  # Their ball: defense buttons ("Spec" is your defense specialty)
+  lapply(c(names(def_moves), "Spec"), function(d0) {
+    observeEvent(input[[paste0("df_", d0)]], {
       if (rv$stage != "battle" || !is.null(rv$winner) || rv$phase != "defense") return()
+      d <- if (d0 == "Spec") ds_call("ds_ready", NULL, rv$player) else d0
+      if (is.null(d)) return()
 
       cm  <- cpu_pick(rv$cpu, rv$player, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_def))
-      rv$read_def[[d]] <- (rv$read_def[[d]] %||% 0) + 1
+      rk  <- ds_call("ds_spec", NULL, d)$base %||% d   # the AI reads a specialty as its base move
+      rv$read_def[[rk]] <- (rv$read_def[[rk]] %||% 0) + 1
       r   <- resolve_possession(rv$cpu, rv$player, cm, d)
       if (!is.null(attr(cm, "think"))) r$msg <- paste(attr(cm, "think"), r$msg)
       cpu <- r$att
-      p   <- r$def
+      p   <- ds_call("ds_tick", r$def, r$def, !is.null(r$spec))
       if (cm == "Sig") cpu$sig_used <- TRUE
 
       p$train$stamina <- p$train$stamina + 1
@@ -2617,10 +2786,13 @@ server <- function(input, output, session) {
     if (is.null(p) || length(p$bench) < 1) return()
     a <- p; a$points <- 0; a$stamina <- a$max_stamina; a$sig_used <- FALSE
     b <- p$bench[[1]]; b$points <- 0; b$stamina <- b$max_stamina; b$sig_used <- FALSE
+    a <- ds_call("ds_fresh", a, a); b <- ds_call("ds_fresh", b, b)
     lvl <- max(a$level, b$level)
     bonus <- if (is.null(id)) 0 else 1
     rv$team  <- list(a, b)
     rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1)), make_cpu(lvl + bonus + sample(c(-1, 0), 1)))
+    for (q in 1:2) rv$cpus[[q]] <- ds_call("ds_cpu_setup", rv$cpus[[q]], rv$cpus[[q]], id, q)
+    for (q in 1:2) rv$cpus[[q]] <- lo_call("lo_cpu", rv$cpus[[q]], rv$cpus[[q]])
     rv$duo_sel <- 1
     rv$duo_assist <- FALSE
     rv$opponent <- trainer
@@ -2635,6 +2807,7 @@ server <- function(input, output, session) {
                       who, rv$cpus[[1]]$name, rv$cpus[[1]]$level,
                       rv$cpus[[2]]$name, rv$cpus[[2]]$level, DUO_TARGET)
     rv$log <- c(persona_line(rv$cpus[[2]]), persona_line(rv$cpus[[1]]), rv$log)
+    rv$log <- c(cc_hook("cc_home_line", rv$player, rv$map), rv$log)
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "duo"
   }
@@ -2681,14 +2854,15 @@ server <- function(input, output, session) {
     tm <- rv$team
     if (rv$phase == "offense") {
       sh <- tm[[rv$duo_sel]]; other <- 3 - rv$duo_sel
-      s <- sig_moves[[sh$name]]
+      s <- sig_moves[[kind_of(sh)]]
       tagList(
         last_play(rv$log),
         div(class = "phase phase-off",
             sprintf("\U0001F3C0 Your ball: %s (%s) has it%s", sh$name, if (rv$duo_sel == 1) "you" else "your partner",
                     if (rv$duo_assist) ". Open look, +8%: shoot now!" else ". Shoot, or Pass to set up your partner.")),
-        div(lapply(setdiff(names(moves), "Rest"), function(m) act_btn(paste0("mv:", m), move_label(m))),
-            if (sig_ready(sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
+        div(lapply(lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), sh), function(m)
+              act_btn(paste0("mv:", m), if (m %in% names(moves)) move_label(m) else lo_call("lo_label", m, m))),
+            if (sig_ready(sh) && lo_call("lo_carries_sig", TRUE, sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
             if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
             if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
             act_btn("mv:Rest", "Rest (+30 stamina)"),
@@ -2703,7 +2877,10 @@ server <- function(input, output, session) {
         div(class = "phase phase-def",
             sprintf("\U0001F6E1 Their %s has the ball. Your %s (%s) is guarding.", sh$name, guard$name,
                     if (rv$duo_cpu_shooter == 1) "you" else "partner")),
+        div(class = "stats", ds_call("ds_status_line", NULL, guard)),
         div(lapply(names(def_moves), function(d) act_btn(paste0("df:", d), def_moves[[d]]$label, "btn btn-def")),
+            if (!is.null(ds_call("ds_ready", NULL, guard)))
+              act_btn("df:Spec", ds_call("ds_label", "Specialty", ds_call("ds_active", NULL, guard)), "btn btn-def btn-spec"),
             act_btn("df:Double", sprintf("Double team with %s (-15%%, both -10 stamina, open pass risk)", helper$name), "btn btn-def"),
             if (rv$duo_cpu_shooter == 2) act_btn("df:auto", sprintf("\U0001F916 Let %s pick the defense", guard$name), "btn btn-quiet"))
       )
@@ -2723,17 +2900,18 @@ server <- function(input, output, session) {
     # active creature (carries the coach stuff)
     d1 <- finish_battle(tm[[1]], strongest, won)
     a <- d1$player
-    lines <- c(lines, paste0(a$name, ": ", d1$lines))
+    lines <- c(lines, paste0(a$name, ": ", d1$lines), lo_call("lo_level_line", character(0), tm[[1]], a))
     # partner: give it temporary records so finish_battle works, then strip them
     b <- tm[[2]]; b$wins <- 0; b$losses <- 0
     d2 <- finish_battle(b, strongest, won)
     b <- d2$player; b$wins <- NULL; b$losses <- NULL
-    lines <- c(lines, paste0(b$name, ": ", d2$lines))
+    lines <- c(lines, paste0(b$name, ": ", d2$lines), lo_call("lo_level_line", character(0), tm[[2]], b))
     coins <- if (!won) COIN_REWARD$loss else if (!is.null(rv$opponent_id)) 80 else 30
     a$coins <- a$coins + coins
     if (won && !is.null(rv$opponent_id)) a$beaten <- unique(c(a$beaten, rv$opponent_id))
     a$bench[[1]] <- b
     lines <- c(lines, sprintf("+%d coins (you have %d)", coins, a$coins))
+    if (won) lines <- c(lines, cc_hook("cc_celebrate_line", a))
     rv$summary <- lines
     rv$player <- a
     save_game(a)
@@ -2777,27 +2955,33 @@ server <- function(input, output, session) {
       if (a == "auto") {
         if (i != 2) return()
         pc <- cpu_pick(tm[[i]], cp[[i]], list(my = team_pts(tm), opp = team_pts(cp), target = DUO_TARGET))
-        rv$log <- c(sprintf("Partner's call: %s goes with %s.", tm[[i]]$name, if (pc == "Sig") sig_moves[[tm[[i]]$name]]$name else pc), rv$log)
+        pc <- lo_call("lo_fit", pc, tm[[i]], pc)   # only moves in the partner's loadout
+        rv$log <- c(sprintf("Partner's call: %s goes with %s.", tm[[i]]$name, if (pc == "Sig") sig_moves[[kind_of(tm[[i]])]]$name else pc), rv$log)
         a <- paste0("mv:", pc)
       }
       m <- sub("^mv:", "", a)
-      if (!(m %in% c(names(moves), "Sig"))) return()
+      if (!(m %in% c(names(moves), "Sig", lo_call("lo_new_names", character(0))))) return()
       if (m == "Sig" && !sig_ready(tm[[i]])) return()
+      if (!lo_call("lo_can_use", m %in% c(names(moves), "Sig"), tm[[i]], m)) return()   # not in the loadout
+      rk <- lo_call("lo_like", m, m)
       shooter <- tm[[i]]
       # an assisted shot: a temporary boost to the shooting stat, removed after
-      boost_stat <- if (m == "Sig") sig_moves[[shooter$name]]$stat else moves[[m]]$stat
+      boost_stat <- if (m == "Sig") sig_moves[[kind_of(shooter)]]$stat else (moves[[m]] %||% lo_call("lo_move", NULL, m))$stat
       if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] + 16
       dm <- cpu_def_pick(cp[[i]], list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_off))
-      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      dm <- ds_call("ds_cpu_def", dm, cp[[i]], dm)
+      rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
       r <- resolve_possession(shooter, cp[[i]], m, dm)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       shooter <- r$att
       if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] - 16
       if (m == "Sig") shooter$sig_used <- TRUE
       shooter$train$stamina <- shooter$train$stamina + 1
-      mt <- if (m == "Sig") list(stat = sig_moves[[shooter$name]]$stat, try = 3, make = 2) else move_train[[m]]
+      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(shooter)]]$stat, try = 3, make = 2)
+            else move_train[[m]] %||% lo_call("lo_train", NULL, m)
       if (!is.null(mt) && !is.na(r$made)) shooter$train[[mt$stat]] <- shooter$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
       tm[[i]] <- shooter; cp[[i]] <- r$def
+      for (q in 1:2) cp[[q]] <- ds_call("ds_tick", cp[[q]], cp[[q]], q == i && !is.null(r$spec))
       rv$team <- tm; rv$cpus <- cp
       rv$log <- c(r$msg, rv$log)
       if (duo_check_end()) return()
@@ -2812,13 +2996,17 @@ server <- function(input, output, session) {
     if (d == "auto") {
       if (j != 2) return()
       d <- as.character(cpu_def_pick(tm[[j]], list(my = team_pts(tm), opp = team_pts(cp), target = DUO_TARGET)))
-      rv$log <- c(sprintf("Partner's call: %s plays %s.", tm[[j]]$name, d), rv$log)
+      d <- as.character(ds_call("ds_cpu_def", d, tm[[j]], d))
+      rv$log <- c(sprintf("Partner's call: %s plays %s.", tm[[j]]$name, ds_call("ds_spec", NULL, d)$name %||% d), rv$log)
     }
-    if (!(d %in% c(names(def_moves), "Double"))) return()
+    if (d == "Spec") d <- ds_call("ds_ready", NULL, tm[[j]]) %||% ""
+    is_spec <- !is.null(ds_call("ds_spec", NULL, d)) && identical(ds_call("ds_ready", NULL, tm[[j]]), d)
+    if (!(d %in% c(names(def_moves), "Double")) && !is_spec) return()
     shooter <- cp[[j]]
     guard <- tm[[j]]; helper <- tm[[3 - j]]
     cm <- cpu_pick(shooter, guard, list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_def))
-    rv$read_def[[d]] <- (rv$read_def[[d]] %||% 0) + 1
+    rk <- ds_call("ds_spec", NULL, d)$base %||% d
+    rv$read_def[[rk]] <- (rv$read_def[[rk]] %||% 0) + 1
     if (d == "Double") {
       # double team: both defenders spend stamina; the CPU may find the open teammate
       tm[[1]]$stamina <- max(0, tm[[1]]$stamina - 10); tm[[2]]$stamina <- max(0, tm[[2]]$stamina - 10)
@@ -2853,6 +3041,7 @@ server <- function(input, output, session) {
       msg <- r$msg
     }
     tm[[j]]$train$stamina <- tm[[j]]$train$stamina + 1
+    for (q in 1:2) tm[[q]] <- ds_call("ds_tick", tm[[q]], tm[[q]], q == j && isTRUE(is_spec) && !is.null(r$spec))
     if (cm == "Sig") cp[[j]]$sig_used <- TRUE
     rv$team <- tm; rv$cpus <- cp
     rv$log <- c(msg, rv$log)
