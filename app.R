@@ -195,6 +195,14 @@ ds_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 
+# ---- Loadouts hook (loadouts.R) -------------------------------
+# Same idea: if loadouts.R didn't load, every creature carries Jumper, Three,
+# Drive and its signature move, as before.
+lo_call <- function(f, default, ...) {
+  if (!isTRUE(get0("LO_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
+
 # ---- Battle logic -------------------------------------------
 make_chance <- function(attacker, defender, move) {
   stat_bonus <- (attacker[[move$stat]] - defender$defense) / 200
@@ -208,6 +216,9 @@ resolve_possession <- function(att, def, off_move, def_move) {
   out <- list(made = NA, stolen = FALSE, oreb = FALSE)
   is_sig <- off_move == "Sig"
   sig    <- if (is_sig) sig_moves[[kind_of(att)]] else NULL
+  # A move learned in loadouts.R plays like one of the starting moves (off_key)
+  lm      <- if (is_sig) NULL else lo_call("lo_move", NULL, off_move)
+  off_key <- if (!is.null(lm)) lm$like else off_move
   # A defense specialty plays like Contest, Block or Steal, only stronger
   sp <- ds_call("ds_spec", NULL, def_move)
   if (!is.null(sp)) { out$spec <- def_move; def_move <- sp$base }
@@ -233,10 +244,10 @@ resolve_possession <- function(att, def, off_move, def_move) {
                    Contest = sprintf("%s contests", def$name),
                    Block   = sprintf("%s goes for the block", def$name),
                    Steal   = sprintf("%s goes for the steal", def$name))
-    dmod <- if (!is.null(sp$dmod)) ds_call("ds_def_mod", 0, sp, off_move, att) else
+    dmod <- if (!is.null(sp$dmod)) ds_call("ds_def_mod", 0, sp, off_key, att) else
             switch(def_move,
-                   Contest = if (off_move == "Drive") -0.04 else -0.10,   # a hand up barely slows a drive
-                   Block   = if (off_move %in% names(block_mod)) block_mod[[off_move]] else 0,
+                   Contest = if (off_key == "Drive") -0.04 else -0.10,   # a hand up barely slows a drive
+                   Block   = if (off_key %in% names(block_mod)) block_mod[[off_key]] else 0,
                    Steal   = 0)
     if (!is.null(sp$chill)) att$chill <- sp$chill   # Cold Front lingers on their next shot
   }
@@ -249,7 +260,8 @@ resolve_possession <- function(att, def, off_move, def_move) {
     return(c(out, list(att = att, def = def, msg = msg)))
   }
 
-  m <- if (is_sig) sig else moves[[off_move]]
+  m <- if (is_sig) sig else if (!is.null(lm)) lm else moves[[off_move]]
+  if (is.null(m)) { off_move <- "Jumper"; m <- moves$Jumper }   # unknown move: plays as a jumper
   move_name <- if (is_sig) toupper(sig$name) else off_move
   if (att$stamina < m$cost) {
     msg <- sprintf("%s is too tired for a %s! Turnover.", att$name, move_name)
@@ -267,7 +279,7 @@ resolve_possession <- function(att, def, off_move, def_move) {
   # Steal attempt
   if (def_move == "Steal" && !(is_sig && identical(sig$effect, "ankle"))) {
     # Drives are easiest to pick off; catch-and-shoot jumpers are hardest
-    steal_mult <- switch(if (is_sig) "Sig" else off_move, Drive = 1.3, Jumper = 0.6, Three = 0.6, 1)
+    steal_mult <- switch(if (is_sig) "Sig" else off_key, Drive = 1.3, Jumper = 0.6, Three = 0.6, 1)
     p_steal <- max(0.05, min(sp$steal_cap %||% 0.45,
                              (0.20 + (def$speed - att$speed) / 300) * steal_mult * (sp$steal_boost %||% 1)))
     if (runif(1) < p_steal) {
@@ -280,6 +292,9 @@ resolve_possession <- function(att, def, off_move, def_move) {
     dmod <- sp$gamble %||% 0.10
     dtxt <- paste(dtxt, "and gambles wrong")
   }
+
+  # A learned move's edge or weakness against this defense
+  if (!is.null(lm$vs[[def_move]])) dmod <- dmod + lm$vs[[def_move]]
 
   # The shot
   att$stamina <- att$stamina - m$cost
@@ -1829,6 +1844,7 @@ load_module <- function(f) {
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
+LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2109,6 +2125,7 @@ server <- function(input, output, session) {
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
         if (CD_ON) actionButton("cd_open", "Coach lab drills", class = "btn-sig"),
         if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
+        if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
         actionButton("to_town", "Back to the map"),
         actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
@@ -2122,6 +2139,9 @@ server <- function(input, output, session) {
 
     } else if (rv$stage == "specialists") {
       ds_ui("ds")
+
+    } else if (rv$stage == "loadout") {
+      lo_ui("lo")
 
     } else if (rv$stage == "create") {
       cc_ui("cc", starter = is.null(isolate(rv$player)), init = cc_init(isolate(rv$player), isolate(rv$cc_respec)))
@@ -2150,9 +2170,9 @@ server <- function(input, output, session) {
         uiOutput("phase_css"),
         uiOutput("phase_label"),
         div(class = "off-group",
-            lapply(setdiff(names(moves), "Rest"), function(m)
-              actionButton(paste0("mv_", m), move_label(m))),
-            sig_button(isolate(rv$player)),
+            lapply(lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), isolate(rv$player)), function(m)
+              actionButton(paste0("mv_", m), if (m %in% names(moves)) move_label(m) else lo_call("lo_label", m, m))),
+            if (lo_call("lo_carries_sig", TRUE, isolate(rv$player))) sig_button(isolate(rv$player)),
             actionButton("mv_Rest", move_label("Rest")),
             actionButton("mv_Drink", "Gatorade (+40 stamina)", class = "btn-drink")),
         div(class = "def-group",
@@ -2378,7 +2398,8 @@ server <- function(input, output, session) {
 
   # ---- Hub ----
   output$hub <- renderUI({ req(rv$player); tagList(hub_card(rv$player), rival_card(rv$player),
-                                                   if (DS_ON) div(class = "stats", ds_call("ds_hub_line", NULL, rv$player))) })
+                                                   if (DS_ON) div(class = "stats", ds_call("ds_hub_line", NULL, rv$player)),
+                                                   if (LO_ON) div(class = "stats", lo_call("lo_hub_line", NULL, rv$player))) })
 
   output$squad <- renderUI({
     p <- rv$player
@@ -2491,6 +2512,12 @@ server <- function(input, output, session) {
       set_player = function(p) { rv$player <- p; save_game(p) },
       back = function() rv$stage <- rv$ds_from)
   }
+  if (LO_ON) {
+    observeEvent(input$lo_open, rv$stage <- "loadout")
+    lo_server("lo", player = reactive(rv$player),
+      set_player = function(p) { rv$player <- p; save_game(p) },
+      back = function() rv$stage <- "hub")
+  }
 
   # ---- Battles ----
   start_battle <- function(trainer = NULL, id = NULL, rival = FALSE) {
@@ -2512,6 +2539,7 @@ server <- function(input, output, session) {
                          boost = tr$boost %||% 0, boost_stat = tr$boost_stat %||% "shooting")
     }
     rv$cpu <- ds_call("ds_cpu_setup", rv$cpu, rv$cpu, id)   # gym leaders have a specialty
+    rv$cpu <- lo_call("lo_cpu", rv$cpu, rv$cpu)               # same 4-move limit as you
     rv$target   <- tr$target %||% 11
     rv$opponent <- trainer
     rv$opponent_id <- id
@@ -2615,8 +2643,8 @@ server <- function(input, output, session) {
   end_battle <- function(p, cpu, winner) {
     won  <- winner == "player"
     done <- finish_battle(p, cpu, won = won)
+    lines <- c(done$lines, lo_call("lo_level_line", character(0), p, done$player))
     p <- done$player
-    lines <- done$lines
     tr <- if (!is.null(rv$opponent_id)) TRAINERS[[rv$opponent_id]] else NULL
 
     coins <- if (!won) COIN_REWARD$loss
@@ -2650,24 +2678,27 @@ server <- function(input, output, session) {
   }
 
   # Your ball: offense buttons
-  lapply(c(names(moves), "Sig"), function(m) {
+  lapply(c(names(moves), "Sig", lo_call("lo_new_names", character(0))), function(m) {
     observeEvent(input[[paste0("mv_", m)]], {
       if (rv$stage != "battle" || !is.null(rv$winner) || rv$phase != "offense") return()
       if (m == "Sig" && !sig_ready(rv$player)) return()
+      if (!lo_call("lo_can_use", m %in% c(names(moves), "Sig"), rv$player, m)) return()   # not in the loadout
+      rk <- lo_call("lo_like", m, m)   # a learned move reads like the move it's based on
 
       dm  <- cpu_def_pick(rv$cpu, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_off))
       dm  <- ds_call("ds_cpu_def", dm, rv$cpu, dm)
-      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
       r   <- resolve_possession(rv$player, rv$cpu, m, dm)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       p   <- r$att
       cpu <- ds_call("ds_tick", r$def, r$def, !is.null(r$spec))
       if (m == "Sig") p$sig_used <- TRUE
-      if (m %in% names(COUNTER)) p$moves_used[[m]] <- (p$moves_used[[m]] %||% 0) + 1
+      if (rk %in% names(COUNTER)) p$moves_used[[rk]] <- (p$moves_used[[rk]] %||% 0) + 1
 
       p$train$stamina <- p$train$stamina + 1
       if (m == "Rest") p$train$stamina <- p$train$stamina + 1
-      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(p)]]$stat, try = 3, make = 2) else move_train[[m]]
+      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(p)]]$stat, try = 3, make = 2)
+            else move_train[[m]] %||% lo_call("lo_train", NULL, m)
       if (!is.null(mt) && !is.na(r$made)) {
         p$train[[mt$stat]] <- p$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
       }
@@ -2761,6 +2792,7 @@ server <- function(input, output, session) {
     rv$team  <- list(a, b)
     rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1)), make_cpu(lvl + bonus + sample(c(-1, 0), 1)))
     for (q in 1:2) rv$cpus[[q]] <- ds_call("ds_cpu_setup", rv$cpus[[q]], rv$cpus[[q]], id, q)
+    for (q in 1:2) rv$cpus[[q]] <- lo_call("lo_cpu", rv$cpus[[q]], rv$cpus[[q]])
     rv$duo_sel <- 1
     rv$duo_assist <- FALSE
     rv$opponent <- trainer
@@ -2828,8 +2860,9 @@ server <- function(input, output, session) {
         div(class = "phase phase-off",
             sprintf("\U0001F3C0 Your ball: %s (%s) has it%s", sh$name, if (rv$duo_sel == 1) "you" else "your partner",
                     if (rv$duo_assist) ". Open look, +8%: shoot now!" else ". Shoot, or Pass to set up your partner.")),
-        div(lapply(setdiff(names(moves), "Rest"), function(m) act_btn(paste0("mv:", m), move_label(m))),
-            if (sig_ready(sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
+        div(lapply(lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), sh), function(m)
+              act_btn(paste0("mv:", m), if (m %in% names(moves)) move_label(m) else lo_call("lo_label", m, m))),
+            if (sig_ready(sh) && lo_call("lo_carries_sig", TRUE, sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
             if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
             if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
             act_btn("mv:Rest", "Rest (+30 stamina)"),
@@ -2867,12 +2900,12 @@ server <- function(input, output, session) {
     # active creature (carries the coach stuff)
     d1 <- finish_battle(tm[[1]], strongest, won)
     a <- d1$player
-    lines <- c(lines, paste0(a$name, ": ", d1$lines))
+    lines <- c(lines, paste0(a$name, ": ", d1$lines), lo_call("lo_level_line", character(0), tm[[1]], a))
     # partner: give it temporary records so finish_battle works, then strip them
     b <- tm[[2]]; b$wins <- 0; b$losses <- 0
     d2 <- finish_battle(b, strongest, won)
     b <- d2$player; b$wins <- NULL; b$losses <- NULL
-    lines <- c(lines, paste0(b$name, ": ", d2$lines))
+    lines <- c(lines, paste0(b$name, ": ", d2$lines), lo_call("lo_level_line", character(0), tm[[2]], b))
     coins <- if (!won) COIN_REWARD$loss else if (!is.null(rv$opponent_id)) 80 else 30
     a$coins <- a$coins + coins
     if (won && !is.null(rv$opponent_id)) a$beaten <- unique(c(a$beaten, rv$opponent_id))
@@ -2922,26 +2955,30 @@ server <- function(input, output, session) {
       if (a == "auto") {
         if (i != 2) return()
         pc <- cpu_pick(tm[[i]], cp[[i]], list(my = team_pts(tm), opp = team_pts(cp), target = DUO_TARGET))
+        pc <- lo_call("lo_fit", pc, tm[[i]], pc)   # only moves in the partner's loadout
         rv$log <- c(sprintf("Partner's call: %s goes with %s.", tm[[i]]$name, if (pc == "Sig") sig_moves[[kind_of(tm[[i]])]]$name else pc), rv$log)
         a <- paste0("mv:", pc)
       }
       m <- sub("^mv:", "", a)
-      if (!(m %in% c(names(moves), "Sig"))) return()
+      if (!(m %in% c(names(moves), "Sig", lo_call("lo_new_names", character(0))))) return()
       if (m == "Sig" && !sig_ready(tm[[i]])) return()
+      if (!lo_call("lo_can_use", m %in% c(names(moves), "Sig"), tm[[i]], m)) return()   # not in the loadout
+      rk <- lo_call("lo_like", m, m)
       shooter <- tm[[i]]
       # an assisted shot: a temporary boost to the shooting stat, removed after
-      boost_stat <- if (m == "Sig") sig_moves[[kind_of(shooter)]]$stat else moves[[m]]$stat
+      boost_stat <- if (m == "Sig") sig_moves[[kind_of(shooter)]]$stat else (moves[[m]] %||% lo_call("lo_move", NULL, m))$stat
       if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] + 16
       dm <- cpu_def_pick(cp[[i]], list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_off))
       dm <- ds_call("ds_cpu_def", dm, cp[[i]], dm)
-      rv$read_off[[m]] <- (rv$read_off[[m]] %||% 0) + 1
+      rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
       r <- resolve_possession(shooter, cp[[i]], m, dm)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       shooter <- r$att
       if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] - 16
       if (m == "Sig") shooter$sig_used <- TRUE
       shooter$train$stamina <- shooter$train$stamina + 1
-      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(shooter)]]$stat, try = 3, make = 2) else move_train[[m]]
+      mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(shooter)]]$stat, try = 3, make = 2)
+            else move_train[[m]] %||% lo_call("lo_train", NULL, m)
       if (!is.null(mt) && !is.na(r$made)) shooter$train[[mt$stat]] <- shooter$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
       tm[[i]] <- shooter; cp[[i]] <- r$def
       for (q in 1:2) cp[[q]] <- ds_call("ds_tick", cp[[q]], cp[[q]], q == i && !is.null(r$spec))
