@@ -313,7 +313,7 @@ gb_info <- function(cr, sub = NULL, nums = FALSE, ball = FALSE, side = "them", s
           span(class = "gb-lv", if (ball) gb_ball_dot(), sprintf("Lv%d", cr$level %||% 1))),
       div(class = "gb-sta", span(class = "gb-sta-label", if (low) "LOW" else "STA"), gb_bar(sta / mx)),
       if (nums) div(class = "gb-nums", sprintf("%d/ %d", round(sta), round(mx))),
-      if (length(sub)) div(class = "gb-sub", toupper(paste(sub, collapse = " · "))))
+      if (length(sub)) div(class = "gb-sub", toupper(paste(sub, collapse = " \u00b7 "))))
 }
 
 # Creature names in CAPS inside the text box, like the old games
@@ -331,7 +331,7 @@ gb_textbox <- function(lines) {
       span(class = "gb-arrow"))
 }
 gb_persona <- function(cr) cr$persona %||% ""
-gb_score <- function(you, them, target) sprintf("YOU %d · %d CPU · TO %d", you, them, target)
+gb_score <- function(you, them, target) sprintf("YOU %d \u00b7 %d CPU \u00b7 TO %d", you, them, target)
 gb_short <- function(m) if (identical(m, "Three")) "Three" else sub(" Three$", " 3", m)
 
 # Opening lines (oldest first) before anyone has played a possession,
@@ -456,7 +456,7 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
                          hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE),
                          stop_you = c("", ""), stop_them = c("", ""), intro = FALSE) {
   you <- tp(tm); them <- tp(cp)
-  title <- sprintf("2V2 · %s", toupper(opponent %||% "Pickup game"))
+  title <- sprintf("2V2 \u00b7 %s", toupper(opponent %||% "Pickup game"))
   off <- is.null(winner) && phase == "offense"
   def <- is.null(winner) && phase != "offense"
   crs <- c(tm, cp)
