@@ -25,6 +25,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Save files:** progress saves automatically after every battle
 - **Game Boy battle look:** 1v1 and 2v2 battles drawn like an old Game Boy game, with pixel sprites and a typing text box (`gameboy_battle.R`). Switch between it and the classic look from the Coach Center or under any battle
 - **Evolutions:** every creature evolves twice, at Lv 10 and Lv 25 (Blazehoop to Infernodunk to Novablaze, and so on), with a jump in stats and a new look. You choose Evolve or Not yet after a battle, or evolve later from the Coach Center. CPU creatures evolve at the same levels (`evolutions.R`)
+- **Weight room:** every creature has strength and a body weight. Strength helps on drives, slams and rebounds; heavier creatures win more boards but are easier to strip and a step slower on drives. Train strength, bulk up or slim down in the coach lab (`weight_room.R`)
 
 ## Creatures
 

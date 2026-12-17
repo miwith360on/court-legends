@@ -102,6 +102,7 @@ to_recruit <- function(cpu) {
   r$species <- cpu$species; r$evo <- cpu[["evo"]]   # ...and its species and stage (evolutions.R)
   r$shooting <- cpu$shooting; r$speed <- cpu$speed; r$defense <- cpu$defense
   r$max_stamina <- cpu$max_stamina; r$stamina <- cpu$max_stamina
+  r$str_pts <- cpu$str_pts; r$wt_adj <- cpu$wt_adj   # strength and weight (weight_room.R)
   for (f in COACH_FIELDS) r[[f]] <- NULL
   r
 }
@@ -125,6 +126,7 @@ make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "
   cpu[[boost_stat]] <- cpu[[boost_stat]] + boost
   cpu$style       <- style
   cpu$persona     <- pick_persona(style)
+  cpu <- wr_call("wr_cpu", cpu, cpu)   # strength by the same rule as yours (weight_room.R)
   # Lv 10 and 25: the CPU evolves by the same rule as you (evolutions.R)
   ev_call("evo_cpu", cpu, cpu)
 }
@@ -184,7 +186,7 @@ hoops_line <- function(p) {
 }
 
 # ---- Rebounding ---------------------------------------------
-reb_rating  <- function(cr) cr$defense + cr$max_stamina / 2
+reb_rating  <- function(cr) cr$defense + cr$max_stamina / 2 + wr_call("wr_reb", 0, cr)   # strength and weight (weight_room.R)
 oreb_chance <- function(att, def) {
   tired <- if (att$stamina < 30) 0.10 else 0
   king  <- ds_call("ds_oreb_mod", 0, att, def)   # Rebounding King (defense_specialists.R)
@@ -211,6 +213,14 @@ lo_call <- function(f, default, ...) {
 # Same idea again: if evolutions.R didn't load, nobody evolves.
 ev_call <- function(f, default, ...) {
   if (!isTRUE(get0("EV_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
+
+# ---- Weight room hook (weight_room.R) -------------------------
+# Same idea: if weight_room.R didn't load, strength and weight don't exist
+# and battles play as before.
+wr_call <- function(f, default, ...) {
+  if (!isTRUE(get0("WR_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 
@@ -292,7 +302,8 @@ resolve_possession <- function(att, def, off_move, def_move) {
     # Drives are easiest to pick off; catch-and-shoot jumpers are hardest
     steal_mult <- switch(if (is_sig) "Sig" else off_key, Drive = 1.3, Jumper = 0.6, Three = 0.6, 1)
     p_steal <- max(0.05, min(sp$steal_cap %||% 0.45,
-                             (0.20 + (def$speed - att$speed) / 300) * steal_mult * (sp$steal_boost %||% 1)))
+                             (0.20 + (def$speed - att$speed) / 300 + wr_call("wr_steal_mod", 0, att, def)) *
+                               steal_mult * (sp$steal_boost %||% 1)))
     if (runif(1) < p_steal) {
       att$stamina <- att$stamina - ceiling(m$cost / 2)
       out$stolen <- TRUE
@@ -309,7 +320,9 @@ resolve_possession <- function(att, def, off_move, def_move) {
 
   # The shot
   att$stamina <- att$stamina - m$cost
-  chance <- clamp(make_chance(att, def, m) + dmod - chill)
+  # Strength on drives and slams (weight_room.R)
+  power  <- wr_call("wr_shot_mod", 0, att, def, off_key, is_sig, sig)
+  chance <- clamp(make_chance(att, def, m) + dmod - chill + power)
   made   <- runif(1) < chance
   out$made <- made
 
@@ -328,6 +341,7 @@ resolve_possession <- function(att, def, off_move, def_move) {
   msg <- sprintf("%s. %s uses %s... %s (%.0f%% shot)",
                  dtxt, att$name, move_name, result, chance * 100)
   if (chill > 0) msg <- paste(msg, sprintf("(Still cold from the Cold Front: -%.0f%%)", chill * 100))
+  if (abs(power) >= 0.02) msg <- paste(msg, sprintf("(Strength %s: %+.0f%%)", if (power > 0) "edge" else "gap", power * 100))
 
   # Rebound on a miss
   if (!made && isTRUE(sp$no_oreb)) {
@@ -787,6 +801,7 @@ battle_card <- function(cr, label, target, show_items = FALSE, ball = FALSE) {
       h3(sprintf("%s  Lv %d", cr$name, cr$level), ev_call("evo_badge", NULL, cr)),
       div(class = "stats",
           sprintf("SHT %d | SPD %d | DEF %d", cr$shooting, cr$speed, cr$defense),
+          wr_call("wr_stat_text", NULL, cr),
           if (show_items && (cr$drinks %||% 0) > 0) sprintf("  |  Gatorades: %d", cr$drinks)),
       div(class = "row-label", "Points ", strong(sprintf("%d / %d", cr$points, target))),
       bar(cr$points / target, "#f28c28"),
@@ -820,7 +835,8 @@ hub_card <- function(p) {
       stat_row("Shooting", p$shooting, p$train$shooting, train_need(p$shooting)),
       stat_row("Speed",    p$speed,    p$train$speed,    train_need(p$speed)),
       stat_row("Defense",  p$defense,  p$train$defense,  train_need(p$defense)),
-      stat_row("Max stamina", p$max_stamina, p$train$stamina, train_need(p$max_stamina / 2)))
+      stat_row("Max stamina", p$max_stamina, p$train$stamina, train_need(p$max_stamina / 2)),
+      wr_call("wr_hub_rows", NULL, p))
 }
 
 move_label <- function(m) {
@@ -1409,7 +1425,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.12"
+CL_VERSION <- "1.13"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1652,13 +1668,16 @@ ST_ATTRS <- list(
 st_attributes <- function(p) {
   base  <- p$base %||% st_base(p$species %||% p$name)
   bonus <- st_bonus(p)
-  vals  <- vapply(ST_ATTRS, function(a) st_num(p[[a$key]]), numeric(1))
+  vals  <- vapply(ST_ATTRS, function(a)
+    st_num(if (is.function(a$get)) tryCatch(a$get(p), error = function(e) NA) else p[[a$key]]), numeric(1))
   # One shared scale, so the bars compare fairly with each other
-  top   <- max(100, ceiling(max(vals) / 10) * 10 + 10)
+  # (weight is in lbs, so it keeps its own scale)
+  shared <- !vapply(ST_ATTRS, function(a) !is.null(a$scale), TRUE)
+  top   <- max(100, ceiling(max(vals[shared]) / 10) * 10 + 10)
   rows <- lapply(seq_along(ST_ATTRS), function(i) {
     a   <- ST_ATTRS[[i]]
     v   <- vals[i]
-    b0  <- if (!is.null(base)) st_num(base[[a$base]], NA) else NA
+    b0  <- if (!is.null(base) && !is.null(a$base)) st_num(base[[a$base]], NA) else NA
     grow <- if (!is.na(b0)) v - b0 else NA
     gear <- st_num(bonus[[a$key]])
     # Stamina practice is measured against half of max stamina, like the game does
@@ -1667,10 +1686,12 @@ st_attributes <- function(p) {
     sub <- c(
       if (!is.na(grow)) sprintf("%+d since you started", round(grow)),
       if (gear != 0) sprintf("%+d from gear and badges", round(gear)),
-      sprintf("practice %d / %d to next +%d", round(prac), need, if (a$key == "max_stamina") 2 else 1))
+      if (isTRUE(a$no_train)) "Bulk up or slim down in the coach lab weight room"
+      else sprintf("practice %d / %d to next +%d", round(prac), need, if (a$key == "max_stamina") 2 else 1))
+    scale <- a$scale %||% top
     div(class = "cls-attr",
         div(class = "cls-row", span(a$label), strong(round(v))),
-        st_bar(v / top, a$color, marker = if (!is.na(b0)) b0 / top),
+        st_bar(v / scale, a$color, marker = if (!is.na(b0)) b0 / scale),
         div(class = "cls-sub", paste(sub, collapse = "  |  ")))
   })
   div(class = "cls-card",
@@ -1860,6 +1881,7 @@ DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_s
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
+WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
