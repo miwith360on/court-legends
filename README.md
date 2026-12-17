@@ -118,7 +118,7 @@ Target windows are tentative and may move as features are tested.
 
 ### Ideas for later
 
-- **More ways to play:** 3v3 through 5v5, wild 2v2 pickup crews, seasonal draft nights, three-point and dunk contests, 2v2 combo plays, and pregame plans.
+- **More ways to play:** wild 2v2 pickup crews, seasonal draft nights, three-point and dunk contests, 2v2 combo plays, and pregame plans.
 - **More depth:** Court types, creature type matchups, rare hot streaks and and-ones, rival grudges, rotating gear, and a legendary creature quest.
 - **More reasons to come back:** Trophies and achievements, a Scout Book, a Hall of Fame, and a shareable highlight mixtape.
 - **Sharing and upkeep:** Explore an itch.io release, share development updates on r/rstats and LinkedIn, and keep package versions and backups documented.
