@@ -25,6 +25,7 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 - **Save files:** progress saves automatically after every battle
 - **Game Boy battle look:** 1v1 and 2v2 battles drawn like an old Game Boy game, with pixel sprites and a typing text box (`gameboy_battle.R`). Switch between it and the classic look from the Coach Center or under any battle
 - **Evolutions:** every creature evolves twice, at Lv 10 and Lv 25 (Blazehoop to Infernodunk to Novablaze, and so on), with a jump in stats and a new look. You choose Evolve or Not yet after a battle, or evolve later from the Coach Center. CPU creatures evolve at the same levels (`evolutions.R`)
+- **Legends League:** sign up at the League Office in Riverside for a 10-week season against five CPU teams (1v1, first to 11, with your active creature). The other teams play their games out with the same battle engine, so the standings move every week. The top 4 make the playoffs: semifinals, then a Final to 15. Win it all for a trophy and coins, then start the next season (`league.R`)
 
 ## Creatures
 

@@ -1409,7 +1409,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.12"
+CL_VERSION <- "1.13"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1854,6 +1854,7 @@ load_module <- function(f) {
   tryCatch({ source(f, local = parent.env(environment())); TRUE },
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
+LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
@@ -2160,6 +2161,9 @@ server <- function(input, output, session) {
     } else if (rv$stage == "evolve") {
       if (EV_ON) uiOutput("evo_scene") else NULL
 
+    } else if (rv$stage == "league") {
+      if (LG_ON) lg_ui() else NULL   # league.R
+
     } else if (rv$stage == "loadout") {
       lo_ui("lo")
 
@@ -2312,6 +2316,7 @@ server <- function(input, output, session) {
     }
 
     switch(ch,
+      e = if (LG_ON) say(lg_door_line(rv$player), if (!is.null(rv$player)) "league"),   # League Office (league.R)
       h = say("Home sweet home. Mom: \"Go get 'em, coach!\""),
       p = if (!has) say("Coach Center: You don't have a creature yet. Visit the coach lab first!")
           else say("Coach Center: Your squad is rested and ready. Want to check your creature or swap who's active?", "center"),
@@ -2361,6 +2366,7 @@ server <- function(input, output, session) {
     if (is.null(act)) return()
     if (act == "lab")    rv$stage <- "pick"
     if (act == "center") rv$stage <- "hub"
+    if (act == "league") rv$stage <- "league"   # league.R
     if (act == "drills") { rv$cd_from <- "town"; rv$stage <- "drills" }
     if (act == "shop")   rv$stage <- "shop"
     if (act == "rae")    start_battle("Rookie Rae")
@@ -2584,8 +2590,11 @@ server <- function(input, output, session) {
     rv$stage <- "battle"
   }
   observeEvent(input$find, start_battle())
+  # League season and playoffs (league.R): it starts league games with start_battle()
+  if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
 
   output$boss_banner <- renderUI({
+    if (rv$stage == "battle" && LG_ON && lg_active(rv)) return(lg_banner(rv))   # league.R
     if (rv$stage != "battle" || is.null(rv$opponent_id)) return(NULL)
     if (!isTRUE(TRAINERS[[rv$opponent_id]]$leader)) return(NULL)
     div(class = "boss", sprintf("GYM LEADER BATTLE: %s  |  First to %d", rv$opponent, rv$target))
@@ -2631,7 +2640,7 @@ server <- function(input, output, session) {
         div(class = if (grepl("^LEVEL UP", l)) "lvl" else if (grepl("BADGE", l)) "badge-line" else NULL, l))),
       uiOutput("recruit_box"),
       if (EV_ON) uiOutput("evo_offer"),
-      actionButton("to_town_after", "Back to the map")
+      actionButton("to_town_after", if (LG_ON && lg_active(rv)) "Back to the League Office" else "Back to the map")
     )
   })
 
@@ -2671,6 +2680,12 @@ server <- function(input, output, session) {
     lines <- c(done$lines, lo_call("lo_level_line", character(0), p, done$player))
     p <- done$player
     tr <- if (!is.null(rv$opponent_id)) TRAINERS[[rv$opponent_id]] else NULL
+    # A league game: record it, play out the rest of the week (league.R)
+    lg_lines <- character(0)
+    if (LG_ON && lg_active(rv)) {
+      lr <- lg_after_battle(p, rv$lg_game, cpu, won)
+      p <- lr$p; lg_lines <- lr$lines; rv$lg_msg <- lr$lines
+    }
 
     coins <- if (!won) COIN_REWARD$loss
              else if (isTRUE(tr$leader)) COIN_REWARD$leader
@@ -2697,7 +2712,7 @@ server <- function(input, output, session) {
       if (!had && isTRUE(p$rival$active))
         lines <- c(sprintf("%s: \"I won't forget this.\" %s is now your RIVAL. Watch the tall grass.", rv$opponent, rv$opponent), lines)
     }
-    rv$summary <- lines
+    rv$summary <- c(lg_lines, lines)
     save_game(p)
     p
   }
@@ -3082,6 +3097,7 @@ server <- function(input, output, session) {
   })
 
   observeEvent(input$to_town_after, {
+    if (LG_ON && lg_active(rv)) { say(""); lg_back(rv); return() }   # league.R
     won <- identical(rv$winner, "player")
     tr  <- if (!is.null(rv$opponent_id)) TRAINERS[[rv$opponent_id]] else NULL
     if (!is.null(tr)) {
