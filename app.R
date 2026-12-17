@@ -319,6 +319,7 @@ resolve_possession <- function(att, def, off_move, def_move) {
   if (!is.null(lm$vs[[def_move]])) dmod <- dmod + lm$vs[[def_move]]
 
   # The shot
+  out$contact <- isTRUE(wr_call("wr_contact", FALSE, off_key, is_sig, sig))   # a drive or slam (weight_room.R)
   att$stamina <- att$stamina - m$cost
   # Strength on drives and slams (weight_room.R)
   power  <- wr_call("wr_shot_mod", 0, att, def, off_key, is_sig, sig)
@@ -617,6 +618,9 @@ finish_battle <- function(p, cpu, won) {
     p$max_stamina <- p$max_stamina + 2
     lines <- c(lines, sprintf("Conditioning paid off: max stamina +2 (now %d)", p$max_stamina))
   }
+  # Strength practice from the game (weight_room.R)
+  w <- wr_call("wr_convert", NULL, p)
+  if (!is.null(w)) { p <- w$cr; lines <- c(lines, w$lines) }
 
   gain <- if (won) 40 + 5 * cpu$level else 15 + 2 * cpu$level
   p$xp <- p$xp + gain
@@ -2750,6 +2754,7 @@ server <- function(input, output, session) {
         p$train[[mt$stat]] <- p$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
       }
       if (r$oreb) p$train$defense <- p$train$defense + 2   # crashing the glass
+      p <- wr_call("wr_play", p, p, r, "off")             # strength practice from contact (weight_room.R)
 
       rv$log <- c(r$msg, rv$log)
       if (p$points >= rv$target) {
@@ -2801,6 +2806,7 @@ server <- function(input, output, session) {
       } else if (!is.na(r$made) && !r$made && !r$oreb) {
         p$train$defense <- p$train$defense + (if (r$def_move == "Block") 4 else 3)
       }
+      p <- wr_call("wr_play", p, p, r, "def")   # boxing out for the board (weight_room.R)
 
       rv$log <- c(r$msg, rv$log)
       if (cpu$points >= rv$target) {
@@ -3033,6 +3039,7 @@ server <- function(input, output, session) {
       mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(shooter)]]$stat, try = 3, make = 2)
             else move_train[[m]] %||% lo_call("lo_train", NULL, m)
       if (!is.null(mt) && !is.na(r$made)) shooter$train[[mt$stat]] <- shooter$train[[mt$stat]] + mt$try + (if (r$made) mt$make else 0)
+      shooter <- wr_call("wr_play", shooter, shooter, r, "off")   # weight_room.R
       tm[[i]] <- shooter; cp[[i]] <- r$def
       for (q in 1:2) cp[[q]] <- ds_call("ds_tick", cp[[q]], cp[[q]], q == i && !is.null(r$spec))
       rv$team <- tm; rv$cpus <- cp
@@ -3090,6 +3097,7 @@ server <- function(input, output, session) {
       if (r$def_move %in% c("Contest", "Block", "Steal")) g$train$defense <- g$train$defense + 1
       if (r$stolen) { g$train$defense <- g$train$defense + 3; g$train$speed <- g$train$speed + 2 }
       else if (!is.na(r$made) && !r$made && !r$oreb) g$train$defense <- g$train$defense + 3
+      g <- wr_call("wr_play", g, g, r, "def")   # weight_room.R
       tm[[j]] <- g
       msg <- r$msg
     }

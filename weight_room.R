@@ -18,7 +18,9 @@
 #       defenders steal less)
 #
 # How they grow:
-#   Strength = species start + 1 per level + 4 per evolution + weight room work
+#   Strength = species start + 1 per level + 4 per evolution + practice
+#              (Strength drill: 10 practice; games: drives, slams and
+#              rebounds add about 2 to 6, so drills stay the faster way)
 #   Weight   = species start + 10 lbs per evolution + bulking or slimming
 #   Both are worked out from those parts, so saves from before this file
 #   load with the right numbers and nothing has to be stored up front.
@@ -111,6 +113,42 @@ WR_DRILLS <- list(
 if (exists("CD_DRILLS")) CD_DRILLS <- c(CD_DRILLS[setdiff(names(CD_DRILLS), names(WR_DRILLS))], WR_DRILLS)
 if (exists("CD_SIDES")) CD_SIDES <- c(CD_SIDES, weights = "Weight room")
 
+# Strength practice into +1s, same rule as every other stat (train_need).
+# Used by the drills and by finish_battle() in app.R after every game.
+wr_convert <- function(cr) {
+  lines <- character(0)
+  cr$train <- cr$train %||% list()
+  cr$train$strength <- wr_num(cr$train$strength)
+  while (cr$train$strength >= train_need(wr_strength(cr))) {
+    cr$train$strength <- cr$train$strength - train_need(wr_strength(cr))
+    cr$str_pts <- wr_num(cr$str_pts) + 1
+    lines <- c(lines, sprintf("Practice paid off: strength +1 (now %d)", wr_strength(cr)))
+  }
+  list(cr = cr, lines = lines)
+}
+
+# Strength practice from playing. Slower than the Strength drill (10 a drill):
+#   your drive or slam that goes in         +1
+#   your offensive rebound                  +1
+#   a defensive board after their miss     +1 (boxing out)
+# A game usually gives about 2 to 6. CPU creatures are built fresh each battle, so
+# their extra strength per level (wr_cpu) stands in for this.
+WR_PLAY <- list(contact = 1, oreb = 1, dreb = 1)
+wr_play <- function(cr, r, side) {
+  add <- 0
+  if (identical(side, "off")) {
+    if (isTRUE(r$contact) && isTRUE(r$made)) add <- add + WR_PLAY$contact   # finished through contact
+    if (isTRUE(r$oreb)) add <- add + WR_PLAY$oreb
+  } else if (identical(side, "def")) {
+    if (!is.na(r$made %||% NA) && !isTRUE(r$made) && !isTRUE(r$oreb)) add <- add + WR_PLAY$dreb
+  }
+  if (add > 0) {
+    cr$train <- cr$train %||% list()
+    cr$train$strength <- wr_num(cr$train$strength) + add
+  }
+  cr
+}
+
 # Turn a drill's strength practice and weight change into results.
 # coach_drills.R calls this from cd_apply. Returns list(cr, lines).
 wr_drill_apply <- function(cr, practice) {
@@ -118,11 +156,7 @@ wr_drill_apply <- function(cr, practice) {
   if (!is.null(practice$strength)) {
     cr$train <- cr$train %||% list()
     cr$train$strength <- wr_num(cr$train$strength) + practice$strength
-    while (cr$train$strength >= train_need(wr_strength(cr))) {
-      cr$train$strength <- cr$train$strength - train_need(wr_strength(cr))
-      cr$str_pts <- wr_num(cr$str_pts) + 1
-      lines <- c(lines, sprintf("Practice paid off: strength +1 (now %d)", wr_strength(cr)))
-    }
+    w <- wr_convert(cr); cr <- w$cr; lines <- c(lines, w$lines)
   }
   if (!is.null(practice$weight)) {
     before <- wr_weight(cr)
