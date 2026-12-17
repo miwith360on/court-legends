@@ -20,10 +20,18 @@
 #   "."  clear      "0"  darkest green   "1"  dark green
 #   "2"  light green   "3"  lightest green
 # Creatures without their own sprite yet use the plain "Ball" sprite.
+#
+# At night (8 PM to 6 AM in the living world), the 4 greens switch to darker
+# night shades (GB_NIGHT_PAL). living_world.R decides when; gb_night_css()
+# below says how. The sprites follow along because each pixel is drawn in
+# its shade's color variable.
 # ============================================================
 
 GB_LOOKS <- c("gameboy", "classic")
 GB_PAL <- c("0" = "#0f380f", "1" = "#306230", "2" = "#8bac0f", "3" = "#9bbc0f")
+# Night shades: darker and a little cooler. Text stays easy to read
+# (darkest on lightest about 7 to 1, darkest on light about 5 to 1).
+GB_NIGHT_PAL <- c("0" = "#030c09", "1" = "#1b3b2d", "2" = "#6a8b44", "3" = "#86a652")
 
 GB_SPRITES <- list(
   Blazehoop = c(
@@ -252,8 +260,8 @@ gb_sprite_svg <- function(key, px = 3) {
     x <- 0
     for (i in seq_along(r$lengths)) {
       if (r$values[i] != ".")
-        rects <- c(rects, sprintf('<rect x="%d" y="%d" width="%d" height="1" fill="%s"/>',
-                                  x, y - 1, r$lengths[i], GB_PAL[[r$values[i]]]))
+        rects <- c(rects, sprintf('<rect class="gp%s" x="%d" y="%d" width="%d" height="1" fill="%s"/>',
+                                  r$values[i], x, y - 1, r$lengths[i], GB_PAL[[r$values[i]]]))
       x <- x + r$lengths[i]
     }
   }
@@ -279,7 +287,7 @@ gb_bar <- function(frac) {
       div(class = "gb-bar-fill", style = sprintf("width:%d%%;", round(100 * max(0, min(1, frac))))))
 }
 gb_ball_dot <- function() {
-  HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
+  HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle class="gp0" cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
 }
 
 # Low stamina: under a quarter of the max. The bar blinks, the label reads
@@ -630,6 +638,10 @@ gb_css <- "
 .gb-sub { font-size: 7px; line-height: 11px; margin-top: 6px; }
 .gb-spot { flex: 0 0 auto; line-height: 0; }
 .gb-sprite { display: block; }
+.gb-sprite .gp0, .gb-dot .gp0 { fill: var(--gb0, #0f380f); }
+.gb-sprite .gp1 { fill: var(--gb1, #306230); }
+.gb-sprite .gp2 { fill: var(--gb2, #8bac0f); }
+.gb-sprite .gp3 { fill: var(--gb3, #9bbc0f); }
 .gb-court { height: 4px; background: var(--gb2); margin: 2px -10px; }
 .gb-text { position: relative; background: var(--gb3); border: 4px double var(--gb0); border-radius: 6px;
   padding: 12px 14px 22px; margin-top: 4px; min-height: 84px; cursor: pointer; }
@@ -734,6 +746,20 @@ gb_js <- "
   scan();
 })();
 "
+
+# ---- Night ---------------------------------------------------------------
+# living_world.R puts this on the page while a Game Boy battle is on at night.
+# "html body" makes it win over the day colors in gb_css. With rain, light
+# streaks fall on the field behind the creatures and info boxes; with Reduce
+# Motion on, they stay still.
+gb_night_css <- function(rain = FALSE) {
+  pal <- GB_NIGHT_PAL
+  out <- sprintf("html body .gb-screen { --gb0: %s; --gb1: %s; --gb2: %s; --gb3: %s; }\n",
+                 pal[["0"]], pal[["1"]], pal[["2"]], pal[["3"]])
+  if (isTRUE(rain) && exists("lw_rain_css", mode = "function"))
+    out <- paste0(out, lw_rain_css("html body .gb-screen .gb-field", "#d6f0b0", 0.45))
+  out
+}
 
 gb_assets <- function() {
   tagList(
