@@ -20,10 +20,18 @@
 #   "."  clear      "0"  darkest green   "1"  dark green
 #   "2"  light green   "3"  lightest green
 # Creatures without their own sprite yet use the plain "Ball" sprite.
+#
+# At night (8 PM to 6 AM in the living world), the 4 greens switch to darker
+# night shades (GB_NIGHT_PAL). living_world.R decides when; gb_night_css()
+# below says how. The sprites follow along because each pixel is drawn in
+# its shade's color variable.
 # ============================================================
 
 GB_LOOKS <- c("gameboy", "classic")
 GB_PAL <- c("0" = "#0f380f", "1" = "#306230", "2" = "#8bac0f", "3" = "#9bbc0f")
+# Night shades: darker and a little cooler. Text stays easy to read
+# (darkest on lightest about 7 to 1, darkest on light about 5 to 1).
+GB_NIGHT_PAL <- c("0" = "#030c09", "1" = "#1b3b2d", "2" = "#6a8b44", "3" = "#86a652")
 
 GB_SPRITES <- list(
   Blazehoop = c(
@@ -236,7 +244,10 @@ GB_SPRITES <- list(
 # ---- Sprites -----------------------------------------------------
 gb_sprite_key <- function(cr) {
   k <- kind_of(cr)
-  if (length(k) == 1 && k %in% names(GB_SPRITES)) k else "Ball"
+  k <- if (length(k) == 1 && k %in% names(GB_SPRITES)) k else "Ball"
+  # evolved creatures (evolutions.R) get their stage's look: "Blazehoop#1"
+  s <- suppressWarnings(as.integer(cr[["evo"]] %||% 0))
+  if (length(s) == 1 && !is.na(s) && s > 0) paste0(k, "#", s) else k
 }
 
 # One <rect> per run of same-colored pixels, scaled up by px with crisp edges
@@ -244,7 +255,11 @@ gb_sprite_key <- function(cr) {
 gb_sprite_svg <- function(key, px = 3) {
   ck <- paste(key, px)
   if (!is.null(.gb_svg_cache[[ck]])) return(.gb_svg_cache[[ck]])
-  g <- GB_SPRITES[[key]] %||% GB_SPRITES$Ball
+  base <- sub("#.*$", "", key)
+  g <- GB_SPRITES[[base]] %||% GB_SPRITES$Ball
+  stage <- suppressWarnings(as.integer(sub("^[^#]*#?", "", key)))
+  if (!is.na(stage) && stage > 0 && exists("evo_sprite_grid", mode = "function"))
+    g <- tryCatch(evo_sprite_grid(g, stage), error = function(e) g)
   w <- nchar(g[1])
   rects <- character(0)
   for (y in seq_along(g)) {
@@ -252,8 +267,8 @@ gb_sprite_svg <- function(key, px = 3) {
     x <- 0
     for (i in seq_along(r$lengths)) {
       if (r$values[i] != ".")
-        rects <- c(rects, sprintf('<rect x="%d" y="%d" width="%d" height="1" fill="%s"/>',
-                                  x, y - 1, r$lengths[i], GB_PAL[[r$values[i]]]))
+        rects <- c(rects, sprintf('<rect class="gp%s" x="%d" y="%d" width="%d" height="1" fill="%s"/>',
+                                  r$values[i], x, y - 1, r$lengths[i], GB_PAL[[r$values[i]]]))
       x <- x + r$lengths[i]
     }
   }
@@ -276,10 +291,15 @@ gb_look_label <- function(rv) sprintf("Battle look: %s", if (gb_on(rv)) "Game Bo
 # ---- Small pieces ------------------------------------------------
 gb_bar <- function(frac) {
   div(class = "gb-bar",
-      div(class = "gb-bar-fill", style = sprintf("width:%d%%;", round(100 * max(0, min(1, frac))))))
+      div(class = "gb-bar-fill", style = sprintf("width:%d%%;", gb_fill_pct(frac))))
+}
+# Any stamina left shows at least a sliver, so a tired creature's bar never looks empty
+gb_fill_pct <- function(frac) {
+  f <- max(0, min(1, as.numeric(frac %||% 0)))
+  if (is.na(f) || f <= 0) 0L else max(3L, as.integer(round(100 * f)))
 }
 gb_ball_dot <- function() {
-  HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
+  HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle class="gp0" cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
 }
 
 # Low stamina: under a quarter of the max. The bar blinks, the label reads
@@ -287,9 +307,12 @@ gb_ball_dot <- function() {
 GB_LOW_FRAC <- 0.25
 gb_is_low <- function(cr) (cr$stamina %||% 0) < GB_LOW_FRAC * max(1, cr$max_stamina %||% 1)
 
-# A sprite's spot: bobs when it has the ball, slower when tired, blinks when scored on
-gb_spot_class <- function(base, cr, ball = FALSE, hit = FALSE) {
-  paste(base, if (ball) "gb-hasball", if (gb_is_low(cr)) "gb-tired", if (isTRUE(hit)) "gb-hit")
+# A sprite's spot: bobs when it has the ball, slower when tired, blinks when
+# scored on (hit), and gives a soft blink when stopped: stop is "block"
+# (two blinks), "steal" (one blink) or "" (nothing)
+gb_spot_class <- function(base, cr, ball = FALSE, hit = FALSE, stop = "") {
+  paste(base, if (ball) "gb-hasball", if (gb_is_low(cr)) "gb-tired",
+        if (isTRUE(hit)) "gb-hit" else if (stop %in% c("block", "steal")) paste0("gb-", stop))
 }
 
 # An info box: name, level, stamina bar (like an HP bar), a short line under it
@@ -314,10 +337,11 @@ gb_shout <- function(txt, crs) {
   }
   txt
 }
-gb_textbox <- function(lines) {
+# type = FALSE: the text is shown whole right away (used once the battle is over)
+gb_textbox <- function(lines, type = TRUE) {
   lines <- lines[!is.na(lines) & nzchar(lines)]
-  div(class = "gb-text", title = "Tap to skip",
-      lapply(lines, function(l) tags$p(class = "gb-type", l)),
+  div(class = "gb-text", title = if (type) "Tap to skip",
+      lapply(lines, function(l) tags$p(class = if (type) "gb-type", l)),
       span(class = "gb-arrow"))
 }
 gb_persona <- function(cr) cr$persona %||% ""
@@ -366,6 +390,20 @@ gb_spec_sub <- function(k) {
   if (is.null(cost)) "SPECIAL" else sprintf("-%d STA  SPECIAL", cost)
 }
 
+# ---- Battle intro ----------------------------------------------------
+# The first time a battle is drawn: the creatures slide in from opposite
+# sides, the court flashes, and the text box calls out who's playing.
+gb_scouting <- function(log) unique(rev(grep("^Scouting report", log, value = TRUE)))
+gb_and <- function(crs) paste(vapply(crs, function(x) x$name %||% "???", ""), collapse = " and ")
+gb_intro_lines <- function(theirs, yours, opponent, log) {
+  open <- if (is.null(opponent)) {
+    if (length(theirs) == 1) sprintf("A wild %s wants to hoop!", gb_and(theirs))
+    else sprintf("A pickup duo wants to hoop: %s!", gb_and(theirs))
+  } else sprintf("%s sends out %s!", opponent, gb_and(theirs))
+  c(open, sprintf("Go, %s!", gb_and(yours)), gb_scouting(log),
+    if (exists("lw_call", mode = "function")) lw_call("lw_log_lines", character(0), log))   # rain and night (living_world.R)
+}
+
 # ---- 1v1 -----------------------------------------------------------
 # The menu is drawn once per battle, like the classic screen; output$phase_css
 # in app.R hides the offense or defense group, a used signature move and so on.
@@ -373,7 +411,7 @@ gb_menu_1v1 <- function(p) {
   s <- sig_moves[[kind_of(p)]]
   carried <- lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), p)
   k <- ds_call("ds_active", NULL, p)
-  div(class = "gb-menu",
+  div(class = "gb-menu gb-menu-1v1",
       div(class = "off-group gb-grid",
           lapply(carried, function(m) gb_btn(paste0("mv_", m), gb_short(m), gb_move_sub(m))),
           if (!is.null(s) && lo_call("lo_carries_sig", TRUE, p)) {
@@ -388,7 +426,9 @@ gb_menu_1v1 <- function(p) {
 }
 
 # hit = c(you, them): who just got scored on, so their sprite blinks
-gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh, hit = c(FALSE, FALSE)) {
+# stop = c(you, them): "block", "steal" or "" for who just got stopped
+gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, fresh,
+                         hit = c(FALSE, FALSE), stop = c("", ""), intro = FALSE) {
   title <- if (isTRUE(leader)) paste("GYM LEADER", toupper(opponent))
            else if (!is.null(opponent)) toupper(opponent) else "WILD BATTLE"
   you_ball  <- is.null(winner) && phase == "offense"
@@ -397,39 +437,39 @@ gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, f
     c(head(log, 1),
       if (winner == "player") sprintf("YOU WIN! %d-%d", p$points, cpu$points)
       else sprintf("You lost %d-%d.", p$points, cpu$points))
-  } else if (phase == "offense") {
-    c(gb_story(log, fresh), sprintf("What will %s do?", p$name))
   } else {
-    c(gb_story(log, fresh), sprintf("%s has the ball! Pick your D.", cpu$name),
-      ds_call("ds_status_line", NULL, p))
+    story <- if (intro) gb_intro_lines(list(cpu), list(p), opponent, log) else gb_story(log, fresh)
+    if (phase == "offense") c(story, sprintf("What will %s do?", p$name))
+    else c(story, sprintf("%s has the ball! Pick your D.", cpu$name), ds_call("ds_status_line", NULL, p))
   }
   lines <- gb_shout(lines, list(p, cpu))
   you_sub <- c(if (!is.null(k <- ds_call("ds_active", NULL, p))) gb_spec_name(k),
                if ((p$drinks %||% 0) > 0) sprintf("Gatorade x%d", p$drinks))
   tagList(
     div(class = "gb-top", span(title), span(gb_score(p$points, cpu$points, target))),
-    div(class = "gb-field",
+    div(class = paste("gb-field", if (intro) "gb-intro"),
         div(class = "gb-row gb-row-them",
             gb_info(cpu, sub = gb_persona(cpu), ball = them_ball, side = "them"),
-            div(class = gb_spot_class("gb-spot", cpu, them_ball, hit[2]), gb_sprite(cpu, 3))),
+            div(class = gb_spot_class("gb-spot", cpu, them_ball, hit[2], stop[2]), gb_sprite(cpu, 3))),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
-            div(class = gb_spot_class("gb-spot", p, you_ball, hit[1]), gb_sprite(p, 3)),
+            div(class = gb_spot_class("gb-spot", p, you_ball, hit[1], stop[1]), gb_sprite(p, 3)),
             gb_info(p, sub = you_sub, nums = TRUE, ball = you_ball, side = "you")),
-        gb_textbox(lines)))
+        gb_textbox(lines, type = is.null(winner))))
 }
 
 # ---- 2v2 -----------------------------------------------------------
 gb_pair <- function(front, back, w = 160, h = 138, back_px = 2, front_px = 3, ball = FALSE,
-                    hit_front = FALSE, hit_back = FALSE) {
+                    hit_front = FALSE, hit_back = FALSE, stop_front = "", stop_back = "") {
   div(class = "gb-pair", style = sprintf("width:%dpx;height:%dpx;", w, h),
-      div(class = gb_spot_class("gb-pair-back", back, FALSE, hit_back), gb_sprite(back, back_px)),
-      div(class = gb_spot_class("gb-pair-front", front, ball, hit_front), gb_sprite(front, front_px)))
+      div(class = gb_spot_class("gb-pair-back", back, FALSE, hit_back, stop_back), gb_sprite(back, back_px)),
+      div(class = gb_spot_class("gb-pair-front", front, ball, hit_front, stop_front), gb_sprite(front, front_px)))
 }
 
 # hit_you / hit_them: which of each team (1, 2) just got scored on
 gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assist, shooter, fresh, tp,
-                         hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE)) {
+                         hit_you = c(FALSE, FALSE), hit_them = c(FALSE, FALSE),
+                         stop_you = c("", ""), stop_them = c("", ""), intro = FALSE) {
   you <- tp(tm); them <- tp(cp)
   title <- sprintf("2V2 \u00b7 %s", toupper(opponent %||% "Pickup game"))
   off <- is.null(winner) && phase == "offense"
@@ -450,11 +490,11 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
     c(head(log, 1),
       if (winner == "player") sprintf("YOUR TEAM WINS! %d-%d", you, them) else sprintf("Your team lost %d-%d.", you, them))
   } else if (off) {
-    c(gb_story(log, fresh),
+    c(if (intro) gb_intro_lines(cp, tm, opponent, log) else gb_story(log, fresh),
       if (assist) sprintf("%s is open! What will %s do?", tm[[sel]]$name, tm[[sel]]$name)
       else sprintf("What will %s do?", tm[[sel]]$name))
   } else {
-    c(gb_story(log, fresh),
+    c(if (intro) gb_intro_lines(cp, tm, opponent, log) else gb_story(log, fresh),
       sprintf("%s has the ball! %s is guarding.", cp[[shooter]]$name, tm[[shooter]]$name),
       ds_call("ds_status_line", NULL, tm[[shooter]]))
   }
@@ -464,21 +504,23 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
   tf <- if (def) shooter else if (off) sel else 1
   tagList(
     div(class = "gb-top", span(title), span(gb_score(you, them, target))),
-    div(class = "gb-field gb-duo",
+    div(class = paste("gb-field gb-duo", if (intro) "gb-intro"),
         div(class = "gb-row gb-row-them",
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(cp[[i]], sub = c(gb_persona(cp[[i]]), them_role(i)),
                                                  ball = def && i == shooter, side = "them", small = TRUE))),
             gb_pair(cp[[tf]], cp[[3 - tf]], w = 150, h = 108, back_px = 2, front_px = 2, ball = def,
-                    hit_front = hit_them[tf], hit_back = hit_them[3 - tf])),
+                    hit_front = hit_them[tf], hit_back = hit_them[3 - tf],
+                    stop_front = stop_them[tf], stop_back = stop_them[3 - tf])),
         div(class = "gb-court"),
         div(class = "gb-row gb-row-you",
             gb_pair(tm[[yf]], tm[[3 - yf]], ball = off,
-                    hit_front = hit_you[yf], hit_back = hit_you[3 - yf]),
+                    hit_front = hit_you[yf], hit_back = hit_you[3 - yf],
+                    stop_front = stop_you[yf], stop_back = stop_you[3 - yf]),
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(tm[[i]], sub = you_role(i), nums = TRUE,
                                                  ball = off && i == sel, side = "you", small = TRUE)))),
-        gb_textbox(lines)))
+        gb_textbox(lines, type = is.null(winner))))
 }
 
 # Same choices as the classic 2v2 screen (duo_controls in app.R), shorter labels
@@ -491,6 +533,7 @@ gb_menu_2v2 <- function(rv, tp) {
           else sprintf("Your team lost %d-%d", tp(tm), tp(rv$cpus))),
       div(class = "summary", lapply(rv$summary, function(l)
         div(class = if (grepl("LEVEL UP", l)) "lvl" else NULL, l))),
+      if (isTRUE(get0("EV_ON", ifnotfound = FALSE))) uiOutput("evo_offer"),
       actionButton("to_town_after", "Back to the map")))
   }
   if (rv$phase == "offense") {
@@ -522,13 +565,16 @@ gb_menu_2v2 <- function(rv, tp) {
 # ---- Whole screens (put in output$screen by app.R) -------------------
 gb_footer <- function() {
   div(class = "gb-foot",
-      tags$details(class = "gb-log", tags$summary("PLAY-BY-PLAY"), div(class = "log", uiOutput("log"))),
+      tags$details(class = "gb-log", ontoggle = "$(this).trigger('shown')",
+                   tags$summary(span(class = "gb-log-mark"), "PLAY-BY-PLAY"),
+                   div(class = "log", uiOutput("log"))),
       actionButton("gb_look", "Switch to the classic look", class = "gb-switch"))
 }
 gb_screen_1v1 <- function(p) {
   div(class = "gb-screen", gb_assets(),
       uiOutput("gb_field"),
       uiOutput("phase_css"),
+      uiOutput("gb_menu_css"),
       gb_menu_1v1(p),
       div(class = "gb-result", uiOutput("result")),
       gb_footer())
@@ -543,6 +589,15 @@ gb_screen_2v2 <- function() {
 # ---- Server side -----------------------------------------------------
 # team_pts and duo_target come from the 2v2 code in app.R's server
 gb_server <- function(input, output, rv, team_pts, duo_target) {
+  # Once the battle is over both button groups are hidden, so hide their box too
+  # (it showed as an empty bar under the field)
+  output$gb_menu_css <- renderUI({
+    if (identical(rv$stage, "battle") && !is.null(rv$winner)) tags$style(HTML(".gb-menu-1v1 { display: none; }"))
+  })
+  # The play-by-play sits in a folded box. Keep it drawn while folded, so it's
+  # there the moment it's opened (Shiny doesn't notice a box opening)
+  try(outputOptions(output, "log", suspendWhenHidden = FALSE), silent = TRUE)
+
   # keep the look in step with the creature's saved setting (save slots too)
   observe({
     l <- rv$player$battle_look %||% "gameboy"
@@ -575,14 +630,37 @@ gb_server <- function(input, output, rv, team_pts, duo_target) {
     if (is.null(old) || length(old) != length(pts)) return(rep(FALSE, length(pts)))
     pts > old
   }
+  # Play the intro on the first draw of each battle only (not again after a
+  # pass or a look switch). It's armed again once a possession has been played.
+  intro <- function(key) {
+    if (!fresh()) { last[[key]] <- FALSE; return(FALSE) }
+    if (isTRUE(last[[key]])) return(FALSE)
+    last[[key]] <- TRUE
+    TRUE
+  }
+
+  # Was the shot that just happened blocked ("block"), or the ball stolen
+  # ("steal")? Looks only at the log lines added since the last draw.
+  stopped <- function(key, log) {
+    n <- length(log); old <- last[[key]] %||% n
+    last[[key]] <- n
+    if (n <= old) return("")
+    new <- head(log, n - old)
+    if (any(grepl("STOLEN!", new, fixed = TRUE))) "steal"
+    else if (any(grepl("BLOCKED!", new, fixed = TRUE))) "block" else ""
+  }
 
   output$gb_field <- renderUI({
     req(rv$stage == "battle", rv$player, rv$cpu)
     leader <- !is.null(rv$opponent_id) && isTRUE(TRAINERS[[rv$opponent_id]]$leader)
     up <- scored("1v1", c(rv$player$points %||% 0, rv$cpu$points %||% 0))
+    # who had the ball last time we drew it: they're the one who got stopped
+    was_off <- identical(last$phase1, "offense"); last$phase1 <- rv$phase
+    st <- stopped("1v1 log", rv$log)
     # you scored -> they blink; they scored -> you blink
     gb_field_1v1(rv$player, rv$cpu, rv$target, rv$log, rv$phase, rv$winner,
-                 rv$opponent, leader, fresh(), hit = rev(up))
+                 rv$opponent, leader, fresh(), hit = rev(up), stop = ifelse(c(was_off, !was_off), st, ""),
+                 intro = intro("1v1 intro"))
   })
 
   output$gb_duo_field <- renderUI({
@@ -590,9 +668,18 @@ gb_server <- function(input, output, rv, team_pts, duo_target) {
     # matchups are by slot: your 1 guards their 1, your 2 guards their 2
     up_you  <- scored("2v2 you",  sapply(rv$team, function(x) x$points %||% 0))
     up_them <- scored("2v2 them", sapply(rv$cpus, function(x) x$points %||% 0))
+    # the shooter from last time we drew it: your ball handler, or theirs
+    was_off <- identical(last$phase2, "offense")
+    who <- if (was_off) last$sel2 %||% 1 else last$shooter2 %||% 1
+    last$phase2 <- rv$phase; last$sel2 <- rv$duo_sel; last$shooter2 <- rv$duo_cpu_shooter %||% 1
+    st <- stopped("2v2 log", rv$log)
+    shooter <- seq_len(2) == who
+    stop_you  <- ifelse(was_off & shooter, st, "")
+    stop_them <- ifelse(!was_off & shooter, st, "")
     gb_field_2v2(rv$team, rv$cpus, duo_target, rv$log, rv$phase, rv$winner, rv$opponent,
                  rv$duo_sel, isTRUE(rv$duo_assist), rv$duo_cpu_shooter %||% 1, fresh(), team_pts,
-                 hit_you = up_them, hit_them = up_you)
+                 hit_you = up_them, hit_them = up_you,
+                 stop_you = stop_you, stop_them = stop_them, intro = intro("2v2 intro"))
   })
 
   output$gb_duo_menu <- renderUI({
@@ -630,6 +717,10 @@ gb_css <- "
 .gb-sub { font-size: 7px; line-height: 11px; margin-top: 6px; }
 .gb-spot { flex: 0 0 auto; line-height: 0; }
 .gb-sprite { display: block; }
+.gb-sprite .gp0, .gb-dot .gp0 { fill: var(--gb0, #0f380f); }
+.gb-sprite .gp1 { fill: var(--gb1, #306230); }
+.gb-sprite .gp2 { fill: var(--gb2, #8bac0f); }
+.gb-sprite .gp3 { fill: var(--gb3, #9bbc0f); }
 .gb-court { height: 4px; background: var(--gb2); margin: 2px -10px; }
 .gb-text { position: relative; background: var(--gb3); border: 4px double var(--gb0); border-radius: 6px;
   padding: 12px 14px 22px; margin-top: 4px; min-height: 84px; cursor: pointer; }
@@ -640,10 +731,21 @@ gb_css <- "
 @keyframes gb-blink { 50% { opacity: 0; } }
 .gb-hasball .gb-sprite { animation: gb-bob 0.8s steps(1) infinite; }
 @keyframes gb-bob { 50% { transform: translateY(-3px); } }
-.gb-low .gb-bar-fill, .gb-low .gb-sta-label { animation: gb-blink 0.6s steps(1) infinite; }
+.gb-low .gb-sta-label { animation: gb-dim 0.6s steps(1) infinite; }
 .gb-low .gb-sta-label { font-weight: bold; }
 .gb-hasball.gb-tired .gb-sprite { animation-duration: 1.6s; }
 .gb-hit { animation: gb-blink 0.2s steps(1) 4; }
+/* battle intro: slide in from opposite sides in 8 steps, then the court flashes once */
+.gb-intro .gb-row-them .gb-spot, .gb-intro .gb-row-them .gb-pair { animation: gb-in-right 0.7s steps(8) both; }
+.gb-intro .gb-row-you .gb-spot, .gb-intro .gb-row-you .gb-pair { animation: gb-in-left 0.7s steps(8) both; }
+.gb-intro { animation: gb-court-flash 0.3s steps(1) 0.7s 1; }
+@keyframes gb-in-right { from { transform: translateX(240px); } to { transform: none; } }
+@keyframes gb-in-left { from { transform: translateX(-240px); } to { transform: none; } }
+@keyframes gb-court-flash { 50% { background: var(--gb2); } }
+.gb-field { overflow: hidden; }
+.gb-block { animation: gb-dim 0.25s steps(1) 2; }
+.gb-steal { animation: gb-dim 0.3s steps(1) 1; }
+@keyframes gb-dim { 50% { opacity: 0.35; } }
 .gb-menu { background: var(--gb3); border: 4px solid var(--gb1); border-radius: 6px; padding: 10px; margin-top: 10px; }
 .gb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gb-screen .gb-mv { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%;
@@ -669,7 +771,13 @@ gb_css <- "
   background: var(--gb3); color: var(--gb0); border: 3px solid var(--gb2); border-radius: 4px; }
 .gb-screen .gb-result .btn:hover { background: var(--gb2); color: var(--gb0); }
 .gb-foot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.gb-log summary { color: var(--gb3); font-size: 8px; padding: 6px 2px; cursor: pointer; }
+.gb-log summary { color: var(--gb3); font-size: 8px; padding: 6px 2px; cursor: pointer;
+  list-style: none; display: flex; align-items: center; gap: 6px; }
+.gb-log summary::-webkit-details-marker { display: none; }
+.gb-log-mark { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--gb3); }
+.gb-log[open] .gb-log-mark { border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 6px solid var(--gb3); border-bottom: 0; }
 .gb-log .log { margin-top: 6px; max-height: 220px; background: var(--gb3); color: var(--gb0); border-radius: 4px;
   font-family: inherit; font-size: 8px; line-height: 14px; }
 .gb-log .log div { margin-bottom: 6px; }
@@ -722,18 +830,47 @@ gb_js <- "
       ps.forEach(function (p, k) { p.textContent = texts[k]; });
     }
     box.addEventListener('click', finish);
+    // Letters go by the clock, not by how often the timer fires: a phone in
+    // Low Power Mode or mid-scroll can slow timers down, and the box used to
+    // stop partway. It always ends within about 2 seconds.
+    var total = texts.reduce(function (n, t) { return n + t.length; }, 0);
+    var per = Math.min(16, 2000 / Math.max(1, total));
+    var start = Date.now();
     timer = setInterval(function () {
-      if (i >= ps.length || !document.body.contains(box)) { finish(); return; }
-      j++;
-      ps[i].textContent = texts[i].slice(0, j);
-      if (j >= texts[i].length) { i++; j = 0; }
+      if (!document.body.contains(box)) { finish(); return; }
+      var n = Math.floor((Date.now() - start) / per);
+      if (n >= total) { finish(); return; }
+      for (var k = 0; k < ps.length; k++) {
+        var t = texts[k];
+        ps[k].textContent = t.slice(0, Math.max(0, Math.min(t.length, n)));
+        n -= t.length;
+      }
     }, 16);
+    setTimeout(finish, 2600);
   }
+  // Scrolling or leaving the page shows the whole text
+  function finishAll() { document.querySelectorAll('.gb-text').forEach(function (b) { b.click && b.dispatchEvent(new Event('click')); }); }
+  window.addEventListener('scroll', finishAll, { passive: true });
+  document.addEventListener('visibilitychange', finishAll);
   function scan() { document.querySelectorAll('.gb-text').forEach(typeBox); }
   new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
   scan();
 })();
 "
+
+# ---- Night ---------------------------------------------------------------
+# living_world.R puts this on the page while a Game Boy battle is on at night.
+# "html body" makes it win over the day colors in gb_css. With rain, light
+# streaks fall on the field behind the creatures and info boxes; with Reduce
+# Motion on, they stay still.
+gb_night_css <- function(rain = FALSE) {
+  pal <- GB_NIGHT_PAL
+  out <- sprintf("html body .gb-screen { --gb0: %s; --gb1: %s; --gb2: %s; --gb3: %s; }\n",
+                 pal[["0"]], pal[["1"]], pal[["2"]], pal[["3"]])
+  if (isTRUE(rain) && exists("lw_rain_css", mode = "function"))
+    out <- paste0(out, lw_rain_css("html body .gb-screen .gb-field", "#d6f0b0", 0.45))
+  out
+}
 
 gb_assets <- function() {
   tagList(

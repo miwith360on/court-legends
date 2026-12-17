@@ -19,6 +19,12 @@
 #     gets the same weather for the same local date and hour, and it
 #     doesn't change if you reload.
 #
+#   - Night battles: from 8 PM to 6 AM the battle screen goes dark too.
+#     Classic look: a dark navy battle area with a soft spotlight on each
+#     creature. Game Boy look: the 4 greens switch to darker night shades
+#     (gameboy_battle.R). On a rainy night, light rain streaks fall behind
+#     the creatures. With Reduce Motion on, the rain stays still.
+#
 # Nothing is stored in the save: the world is worked out from the
 # clock every time, so old saves and export codes load as before.
 # If this file is missing or breaks, the world is always daytime,
@@ -216,9 +222,84 @@ lw_bar <- function(rv) {
       paste(bits, collapse = "  |  "))
 }
 
+# ---- Night battles ----------------------------------------------------
+# From 8 PM to 6 AM, battles (1v1 and 2v2) go dark. The look comes from a
+# small <style> block that only exists while a battle is on screen at night,
+# so the day look is never touched.
+LW_BATTLE_STAGES <- c("battle", "duo")
+
+# A tile of two short rain streaks, as an SVG background image
+lw_rain_tile <- function(color, opacity) {
+  svg <- sprintf(paste0(
+    "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='40'>",
+    "<g stroke='%s' stroke-opacity='%s' stroke-width='1.3' stroke-linecap='round'>",
+    "<path d='M17 1 L13 14'/><path d='M6 21 L2 34'/></g></svg>"), color, opacity)
+  svg <- gsub("#", "%23", svg, fixed = TRUE)
+  svg <- gsub("<", "%3C", svg, fixed = TRUE)
+  svg <- gsub(">", "%3E", svg, fixed = TRUE)
+  sprintf("url(\"data:image/svg+xml,%s\")", svg)
+}
+
+# Rain falling behind everything inside `sel`. The tile is 24x40, and each
+# loop moves it one tile left and two down, so it never jumps.
+lw_rain_css <- function(sel, color, opacity, base = NULL) {
+  paste0(
+    sel, " { background-image: ", lw_rain_tile(color, opacity), ";",
+    " background-size: 24px 40px; background-repeat: repeat;",
+    " animation: lw-rain 1.1s linear infinite; }\n",
+    "@keyframes lw-rain { from { background-position: 0 0; } to { background-position: -24px 80px; } }\n",
+    "@media (prefers-reduced-motion: reduce) { ", sel, " { animation: none !important; } }\n")
+}
+
+# Classic look at night: the battle area turns dark navy, and each creature
+# card sits in a soft, warm spotlight. Text colors stay as they are; they all
+# read clearly on the navy.
+LW_NIGHT_CLASSIC_CSS <- "
+#screen { background-color: #0b1330; border-radius: 14px; padding: 10px 12px 12px;
+  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.5); }
+#screen .bcard { background: radial-gradient(ellipse 85% 75% at 50% 0%, rgba(255, 233, 168, 0.16),
+  rgba(255, 233, 168, 0) 72%), #121a38;
+  box-shadow: 0 0 22px rgba(255, 233, 168, 0.18), 0 10px 18px rgba(0, 0, 0, 0.35); }
+#screen .bcard.has-ball { box-shadow: 0 0 0 2px #ffd16655, 0 0 28px rgba(255, 233, 168, 0.30),
+  0 10px 18px rgba(0, 0, 0, 0.35); }
+#screen .bcard .bar { background: #26304f; }
+#screen .log { background: #151d3a; }
+"
+
+# The CSS for the battle on screen right now, or NULL (daytime, not in a
+# battle, or nothing to change)
+lw_battle_sky_css <- function(rv) {
+  if (!isTRUE((rv$stage %||% "") %in% LW_BATTLE_STAGES)) return(NULL)
+  if (!isTRUE(lw_is_night(rv))) return(NULL)
+  rain <- isTRUE(lw_raining(rv))
+  gameboy <- isTRUE(get0("GB_ON", ifnotfound = FALSE)) &&
+    exists("gb_on", mode = "function") && exists("gb_night_css", mode = "function") &&
+    isTRUE(tryCatch(gb_on(rv), error = function(e) FALSE))
+  if (gameboy) return(gb_night_css(rain))   # gameboy_battle.R
+  paste0(LW_NIGHT_CLASSIC_CSS,
+         if (rain) lw_rain_css("#screen", "#c8dcff", 0.32))
+}
+
 lw_server <- function(input, output, rv) {
   output$lw_bar <- renderUI({
     invalidateLater(30000)
     lw_bar(rv)
   })
+
+  # Night battles: one empty slot at the top of the page holds the night
+  # style while a battle is on. It only changes when the sky or the screen
+  # does (checked every minute), so the rain doesn't restart.
+  tryCatch(insertUI("body", "afterBegin", uiOutput("lw_sky"), immediate = TRUE),
+           error = function(e) NULL)
+  sky <- reactiveVal(NULL)
+  observe({
+    invalidateLater(60000)
+    css <- tryCatch(lw_battle_sky_css(rv), error = function(e) NULL)
+    if (!identical(css, isolate(sky()))) sky(css)
+  })
+  output$lw_sky <- renderUI({
+    css <- sky()
+    if (is.null(css)) NULL else tags$style(id = "lw-night-style", HTML(css))
+  })
+  outputOptions(output, "lw_sky", suspendWhenHidden = FALSE)
 }
