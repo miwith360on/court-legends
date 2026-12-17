@@ -69,7 +69,8 @@ upgrade_save <- function(p) {
 # The active creature carries the coach's stuff (coins, gear, badges...).
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
 COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
-                  "cd_seen")   # cd_seen: games already turned into coach lab drills (coach_drills.R)
+                  "cd_seen",   # cd_seen: games already turned into coach lab drills (coach_drills.R)
+                  "world")     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -1409,7 +1410,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.14"
+CL_VERSION <- "1.15"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1868,6 +1869,12 @@ lw_call <- function(f, default, ...) {
   if (!isTRUE(get0("LW_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
+RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
+# Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
+rt_call <- function(f, default, ...) {
+  if (!isTRUE(get0("RT_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2042,7 +2049,10 @@ server <- function(input, output, session) {
       if (tile_at(w$pos, M) %in% c(".", "#", "c", "k", "w", "g", "=")) { rv$map <- w$map; rv$pos <- w$pos }
     }
     if (is.null(p)) say("Welcome to Rookie Town! Head to the coach lab (bottom left) to pick your first creature. Use the arrow keys or WASD to walk.")
-    else say(sprintf("Welcome back, coach! %s (Lv %d) is ready in %s.", p$name, p$level, MAPS[[rv$map]]$name))
+    else {
+      away <- rt_call("rt_enter", NULL, rv)   # the roaming trainers kept playing while you were gone (roaming_trainers.R)
+      say(paste(c(sprintf("Welcome back, coach! %s (Lv %d) is ready in %s.", p$name, p$level, MAPS[[rv$map]]$name), away), collapse = " "))
+    }
   }
 
   lapply(seq_len(N_SLOTS), function(i) {
@@ -2145,6 +2155,7 @@ server <- function(input, output, session) {
         uiOutput("hub"),
         uiOutput("squad"),
         if (EV_ON) uiOutput("evo_hub"),
+        if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
@@ -2232,9 +2243,11 @@ server <- function(input, output, session) {
 
   output$map <- renderUI({
     svg <- render_map(rv$map, rv$pos)
+    svg <- rt_call("rt_map_svg", svg, svg, rv$map, rv)          # roaming trainers (roaming_trainers.R)
     HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
+  if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
 
   output$dialog <- renderUI({
     if (!nzchar(rv$dialog)) return(div(class = "dialog", style = "color:#9aa4b2", "..."))
@@ -2242,7 +2255,7 @@ server <- function(input, output, session) {
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
                     duo = "Run the 2v2", duo_rematch = "Run it back",
-                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", drills = "Run drills", "Yes")
+                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", roam = "Let's run it", drills = "Run drills", "Yes")
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
     div(class = "dialog", rv$dialog, btns)
@@ -2357,12 +2370,14 @@ server <- function(input, output, session) {
 
     if (k == "a") {
       if (nzchar(rv$dialog)) { say(""); return() }  # close the text box
+      for (d in dirs) if (rt_call("rt_talk_at", FALSE, rv, rv$pos + d, say)) return()   # roaming trainers (roaming_trainers.R)
       for (d in dirs) if (talk_to(tile_at(rv$pos + d, cur_m()))) return()
       return()
     }
 
     say("")
     np <- rv$pos + dirs[[k]]
+    if (rt_call("rt_talk_at", FALSE, rv, np, say)) return()   # bumped into a roaming trainer (roaming_trainers.R)
     ch <- tile_at(np, cur_m())
     if (talk_to(ch)) return()
     if (!(ch %in% WALKABLE)) return()
@@ -2376,6 +2391,7 @@ server <- function(input, output, session) {
       if (rv$map != old_map || n %% 8 == 0) save_game(rv$player)
     }
     if (rv$stage == "town" && is.null(rv$dlg_action)) check_trainers()
+    if (rv$stage == "town" && is.null(rv$dlg_action)) rt_call("rt_spot", FALSE, rv, say)   # roaming trainers call you out (roaming_trainers.R)
   })
 
   observeEvent(input$choice_yes, {
@@ -2388,6 +2404,7 @@ server <- function(input, output, session) {
     if (act == "drills") { rv$cd_from <- "town"; rv$stage <- "drills" }
     if (act == "shop")   rv$stage <- "shop"
     if (act == "rae")    start_battle("Rookie Rae")
+    if (act == "roam")   rt_call("rt_go", NULL, rv, start_battle)   # roaming_trainers.R
     if (act %in% c("duo", "duo_rematch")) start_duo("The Bash Brothers", id = "D")
     if (act == "trainer" && !is.null(rv$pending_trainer)) {
       t <- rv$pending_trainer
@@ -2395,7 +2412,7 @@ server <- function(input, output, session) {
       start_battle(TRAINERS[[t]]$name, id = t)
     }
   })
-  observeEvent(input$choice_no, { rv$pending_trainer <- NULL; say("") })
+  observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
@@ -2586,6 +2603,7 @@ server <- function(input, output, session) {
       rv$cpu <- make_cpu(p$level + (tr$bonus %||% 1), kind = tr$kind, style = tr$style,
                          boost = tr$boost %||% 0, boost_stat = tr$boost_stat %||% "shooting")
     }
+    if (is.null(tr) && !is.null(trainer)) rv$cpu <- rt_call("rt_cpu", rv$cpu, rv, rv$cpu, trainer)   # a roaming trainer's creature (roaming_trainers.R)
     rv$cpu <- ds_call("ds_cpu_setup", rv$cpu, rv$cpu, id)   # gym leaders have a specialty
     rv$cpu <- lo_call("lo_cpu", rv$cpu, rv$cpu)               # same 4-move limit as you
     rv$target   <- tr$target %||% 11
@@ -2731,6 +2749,8 @@ server <- function(input, output, session) {
       if (!had && isTRUE(p$rival$active))
         lines <- c(sprintf("%s: \"I won't forget this.\" %s is now your RIVAL. Watch the tall grass.", rv$opponent, rv$opponent), lines)
     }
+    ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
+    p <- ra$p; lines <- c(ra$lines, lines)
     rv$summary <- c(lg_lines, lines)
     save_game(p)
     p
