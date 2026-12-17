@@ -1409,7 +1409,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.13"
+CL_VERSION <- "1.14"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
@@ -1861,6 +1861,13 @@ DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_s
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
+LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
+# Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
+# it's always daytime, always dry, and the gyms never close, like before.
+lw_call <- function(f, default, ...) {
+  if (!isTRUE(get0("LW_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2122,6 +2129,7 @@ server <- function(input, output, session) {
     } else if (rv$stage == "town") {
       tagList(
         uiOutput("town_status"),
+        if (LW_ON) uiOutput("lw_bar"),   # living_world.R
         uiOutput("map"),
         uiOutput("dialog"),
         div(class = "pad-wrap",
@@ -2222,7 +2230,11 @@ server <- function(input, output, session) {
                 ovr(p), p$wins, p$losses, p$coins, length(p$badges), MAPS[[rv$map]]$name))
   })
 
-  output$map <- renderUI(HTML(render_map(rv$map, rv$pos)))
+  output$map <- renderUI({
+    svg <- render_map(rv$map, rv$pos)
+    HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
+  })
+  if (LW_ON) lw_server(input, output, rv)   # living_world.R
 
   output$dialog <- renderUI({
     if (!nzchar(rv$dialog)) return(div(class = "dialog", style = "color:#9aa4b2", "..."))
@@ -2248,6 +2260,8 @@ server <- function(input, output, session) {
 
   talk_trainer <- function(t) {
     tr <- TRAINERS[[t]]
+    shut <- lw_call("lw_trainer_closed", NULL, rv, t)   # gym closed for the night (living_world.R)
+    if (!is.null(shut)) { say(shut); return() }
     if (is_beaten(t)) {
       say(if (isTRUE(tr$leader)) tr$after else sprintf("%s: %s", tr$name, tr$win))
     } else if (!is.null(tr$requires) && !all(tr$requires %in% rv$player$beaten)) {
@@ -2304,6 +2318,9 @@ server <- function(input, output, session) {
       } else if (!is.null(ex$need_badge) && !(ex$need_badge %in% rv$player$badges)) {
         rv$pos <- prev
         say(sprintf("The doors won't open. You need the %s from Blacktop Gym first.", ex$need_badge))
+      } else if (!is.null(shut <- lw_call("lw_closed_line", NULL, rv, ex$to %||% ""))) {
+        rv$pos <- prev                                     # gym hours (living_world.R)
+        say(shut)
       } else if (isTRUE(ex$need) && !has) {
         rv$pos <- prev
         say("Professor Hoops: Wait! It's not safe out there without a creature. Come see me in the coach lab.")
@@ -2327,6 +2344,7 @@ server <- function(input, output, session) {
           else say(hoops_line(rv$player)),
       g = if (isTRUE(rv$player$rival$active) && runif(1) < 1 / RIVAL_EVERY) start_battle(rv$player$rival$name, rival = TRUE)
           else if (runif(1) < 0.15) start_battle(NULL)
+          else { ln <- lw_call("lw_grass_line", NULL, rv); if (!is.null(ln)) say(ln) }   # sleeping creatures (living_world.R)
     )
   }
 
@@ -2563,7 +2581,7 @@ server <- function(input, output, session) {
       rv$cpu <- make_rival_cpu(p)
     } else if (is.null(tr)) {
       lvl <- if (is.null(trainer)) p$level + (MAPS[[rv$map]]$wild_bonus %||% 0) + sample(c(-1, 0, 0, 1), 1) else p$level
-      rv$cpu <- make_cpu(lvl)
+      rv$cpu <- make_cpu(lvl, kind = lw_call("lw_wild_kind", NULL, rv))   # creatures keep real-life hours (living_world.R)
     } else {
       rv$cpu <- make_cpu(p$level + (tr$bonus %||% 1), kind = tr$kind, style = tr$style,
                          boost = tr$boost %||% 0, boost_stat = tr$boost_stat %||% "shooting")
@@ -2586,6 +2604,7 @@ server <- function(input, output, session) {
     }
     rv$log <- c(persona_line(rv$cpu), rv$log)
     rv$log <- c(cc_hook("cc_home_line", p, rv$map), rv$log)
+    rv$log <- c(rv$log, lw_call("lw_battle_lines", character(0), rv, id, trainer))   # rain moves it indoors (living_world.R)
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "battle"
   }
@@ -2835,7 +2854,8 @@ server <- function(input, output, session) {
     lvl <- max(a$level, b$level)
     bonus <- if (is.null(id)) 0 else 1
     rv$team  <- list(a, b)
-    rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1)), make_cpu(lvl + bonus + sample(c(-1, 0), 1)))
+    wk <- function() if (is.null(id)) lw_call("lw_wild_kind", NULL, rv)   # a wild duo keeps real-life hours (living_world.R)
+    rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1), kind = wk()), make_cpu(lvl + bonus + sample(c(-1, 0), 1), kind = wk()))
     for (q in 1:2) rv$cpus[[q]] <- ds_call("ds_cpu_setup", rv$cpus[[q]], rv$cpus[[q]], id, q)
     for (q in 1:2) rv$cpus[[q]] <- lo_call("lo_cpu", rv$cpus[[q]], rv$cpus[[q]])
     rv$duo_sel <- 1

@@ -392,7 +392,8 @@ gb_intro_lines <- function(theirs, yours, opponent, log) {
     if (length(theirs) == 1) sprintf("A wild %s wants to hoop!", gb_and(theirs))
     else sprintf("A pickup duo wants to hoop: %s!", gb_and(theirs))
   } else sprintf("%s sends out %s!", opponent, gb_and(theirs))
-  c(open, sprintf("Go, %s!", gb_and(yours)), gb_scouting(log))
+  c(open, sprintf("Go, %s!", gb_and(yours)), gb_scouting(log),
+    if (exists("lw_call", mode = "function")) lw_call("lw_log_lines", character(0), log))   # rain and night (living_world.R)
 }
 
 # ---- 1v1 -----------------------------------------------------------
