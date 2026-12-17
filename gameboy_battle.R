@@ -283,7 +283,12 @@ gb_look_label <- function(rv) sprintf("Battle look: %s", if (gb_on(rv)) "Game Bo
 # ---- Small pieces ------------------------------------------------
 gb_bar <- function(frac) {
   div(class = "gb-bar",
-      div(class = "gb-bar-fill", style = sprintf("width:%d%%;", round(100 * max(0, min(1, frac))))))
+      div(class = "gb-bar-fill", style = sprintf("width:%d%%;", gb_fill_pct(frac))))
+}
+# Any stamina left shows at least a sliver, so a tired creature's bar never looks empty
+gb_fill_pct <- function(frac) {
+  f <- max(0, min(1, as.numeric(frac %||% 0)))
+  if (is.na(f) || f <= 0) 0L else max(3L, as.integer(round(100 * f)))
 }
 gb_ball_dot <- function() {
   HTML('<svg class="gb-dot" aria-label="has the ball" role="img" width="9" height="9" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#0f380f"/></svg>')
@@ -324,10 +329,11 @@ gb_shout <- function(txt, crs) {
   }
   txt
 }
-gb_textbox <- function(lines) {
+# type = FALSE: the text is shown whole right away (used once the battle is over)
+gb_textbox <- function(lines, type = TRUE) {
   lines <- lines[!is.na(lines) & nzchar(lines)]
-  div(class = "gb-text", title = "Tap to skip",
-      lapply(lines, function(l) tags$p(class = "gb-type", l)),
+  div(class = "gb-text", title = if (type) "Tap to skip",
+      lapply(lines, function(l) tags$p(class = if (type) "gb-type", l)),
       span(class = "gb-arrow"))
 }
 gb_persona <- function(cr) cr$persona %||% ""
@@ -396,7 +402,7 @@ gb_menu_1v1 <- function(p) {
   s <- sig_moves[[kind_of(p)]]
   carried <- lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), p)
   k <- ds_call("ds_active", NULL, p)
-  div(class = "gb-menu",
+  div(class = "gb-menu gb-menu-1v1",
       div(class = "off-group gb-grid",
           lapply(carried, function(m) gb_btn(paste0("mv_", m), gb_short(m), gb_move_sub(m))),
           if (!is.null(s) && lo_call("lo_carries_sig", TRUE, p)) {
@@ -440,7 +446,7 @@ gb_field_1v1 <- function(p, cpu, target, log, phase, winner, opponent, leader, f
         div(class = "gb-row gb-row-you",
             div(class = gb_spot_class("gb-spot", p, you_ball, hit[1], stop[1]), gb_sprite(p, 3)),
             gb_info(p, sub = you_sub, nums = TRUE, ball = you_ball, side = "you")),
-        gb_textbox(lines)))
+        gb_textbox(lines, type = is.null(winner))))
 }
 
 # ---- 2v2 -----------------------------------------------------------
@@ -505,7 +511,7 @@ gb_field_2v2 <- function(tm, cp, target, log, phase, winner, opponent, sel, assi
             div(class = "gb-stack",
                 lapply(1:2, function(i) gb_info(tm[[i]], sub = you_role(i), nums = TRUE,
                                                  ball = off && i == sel, side = "you", small = TRUE)))),
-        gb_textbox(lines)))
+        gb_textbox(lines, type = is.null(winner))))
 }
 
 # Same choices as the classic 2v2 screen (duo_controls in app.R), shorter labels
@@ -550,13 +556,16 @@ gb_menu_2v2 <- function(rv, tp) {
 # ---- Whole screens (put in output$screen by app.R) -------------------
 gb_footer <- function() {
   div(class = "gb-foot",
-      tags$details(class = "gb-log", tags$summary("PLAY-BY-PLAY"), div(class = "log", uiOutput("log"))),
+      tags$details(class = "gb-log", ontoggle = "$(this).trigger('shown')",
+                   tags$summary(span(class = "gb-log-mark"), "PLAY-BY-PLAY"),
+                   div(class = "log", uiOutput("log"))),
       actionButton("gb_look", "Switch to the classic look", class = "gb-switch"))
 }
 gb_screen_1v1 <- function(p) {
   div(class = "gb-screen", gb_assets(),
       uiOutput("gb_field"),
       uiOutput("phase_css"),
+      uiOutput("gb_menu_css"),
       gb_menu_1v1(p),
       div(class = "gb-result", uiOutput("result")),
       gb_footer())
@@ -571,6 +580,15 @@ gb_screen_2v2 <- function() {
 # ---- Server side -----------------------------------------------------
 # team_pts and duo_target come from the 2v2 code in app.R's server
 gb_server <- function(input, output, rv, team_pts, duo_target) {
+  # Once the battle is over both button groups are hidden, so hide their box too
+  # (it showed as an empty bar under the field)
+  output$gb_menu_css <- renderUI({
+    if (identical(rv$stage, "battle") && !is.null(rv$winner)) tags$style(HTML(".gb-menu-1v1 { display: none; }"))
+  })
+  # The play-by-play sits in a folded box. Keep it drawn while folded, so it's
+  # there the moment it's opened (Shiny doesn't notice a box opening)
+  try(outputOptions(output, "log", suspendWhenHidden = FALSE), silent = TRUE)
+
   # keep the look in step with the creature's saved setting (save slots too)
   observe({
     l <- rv$player$battle_look %||% "gameboy"
@@ -700,7 +718,7 @@ gb_css <- "
 @keyframes gb-blink { 50% { opacity: 0; } }
 .gb-hasball .gb-sprite { animation: gb-bob 0.8s steps(1) infinite; }
 @keyframes gb-bob { 50% { transform: translateY(-3px); } }
-.gb-low .gb-bar-fill, .gb-low .gb-sta-label { animation: gb-blink 0.6s steps(1) infinite; }
+.gb-low .gb-sta-label { animation: gb-dim 0.6s steps(1) infinite; }
 .gb-low .gb-sta-label { font-weight: bold; }
 .gb-hasball.gb-tired .gb-sprite { animation-duration: 1.6s; }
 .gb-hit { animation: gb-blink 0.2s steps(1) 4; }
@@ -740,7 +758,13 @@ gb_css <- "
   background: var(--gb3); color: var(--gb0); border: 3px solid var(--gb2); border-radius: 4px; }
 .gb-screen .gb-result .btn:hover { background: var(--gb2); color: var(--gb0); }
 .gb-foot { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.gb-log summary { color: var(--gb3); font-size: 8px; padding: 6px 2px; cursor: pointer; }
+.gb-log summary { color: var(--gb3); font-size: 8px; padding: 6px 2px; cursor: pointer;
+  list-style: none; display: flex; align-items: center; gap: 6px; }
+.gb-log summary::-webkit-details-marker { display: none; }
+.gb-log-mark { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--gb3); }
+.gb-log[open] .gb-log-mark { border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 6px solid var(--gb3); border-bottom: 0; }
 .gb-log .log { margin-top: 6px; max-height: 220px; background: var(--gb3); color: var(--gb0); border-radius: 4px;
   font-family: inherit; font-size: 8px; line-height: 14px; }
 .gb-log .log div { margin-bottom: 6px; }
@@ -793,13 +817,28 @@ gb_js <- "
       ps.forEach(function (p, k) { p.textContent = texts[k]; });
     }
     box.addEventListener('click', finish);
+    // Letters go by the clock, not by how often the timer fires: a phone in
+    // Low Power Mode or mid-scroll can slow timers down, and the box used to
+    // stop partway. It always ends within about 2 seconds.
+    var total = texts.reduce(function (n, t) { return n + t.length; }, 0);
+    var per = Math.min(16, 2000 / Math.max(1, total));
+    var start = Date.now();
     timer = setInterval(function () {
-      if (i >= ps.length || !document.body.contains(box)) { finish(); return; }
-      j++;
-      ps[i].textContent = texts[i].slice(0, j);
-      if (j >= texts[i].length) { i++; j = 0; }
+      if (!document.body.contains(box)) { finish(); return; }
+      var n = Math.floor((Date.now() - start) / per);
+      if (n >= total) { finish(); return; }
+      for (var k = 0; k < ps.length; k++) {
+        var t = texts[k];
+        ps[k].textContent = t.slice(0, Math.max(0, Math.min(t.length, n)));
+        n -= t.length;
+      }
     }, 16);
+    setTimeout(finish, 2600);
   }
+  // Scrolling or leaving the page shows the whole text
+  function finishAll() { document.querySelectorAll('.gb-text').forEach(function (b) { b.click && b.dispatchEvent(new Event('click')); }); }
+  window.addEventListener('scroll', finishAll, { passive: true });
+  document.addEventListener('visibilitychange', finishAll);
   function scan() { document.querySelectorAll('.gb-text').forEach(typeBox); }
   new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
   scan();
