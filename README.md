@@ -2,128 +2,155 @@
 
 A Pokémon-style basketball RPG built entirely in **R + Shiny** by Qumonie Knox.
 
-Walk around a retro tile world, battle streetballers and gym leaders in turn-based 1v1 games, level up with no stat cap, recruit wild creatures and build a squad.
+Walk around a retro tile world, battle streetballers and gym leaders in turn-based basketball, level up, recruit wild creatures, evolve them, and run a full league season. It plays in any browser on a laptop or phone.
 
-<img src="screenshots/rookie-town-night.png" alt="Rookie Town after dark, with Blazehoop on the map and a notice that night creatures are out" width="340">
+**Play it now:** https://7qi9pl-qumonie-knox.shinyapps.io/court-legends/
 
-*Rookie Town after dark. Night creatures are out and gyms are closed until morning.*
+<img src="screenshots/rookie-town-night.png" alt="Rookie Town at 9:30 PM with an even dark-blue night tint, the clock bar and a welcome message" width="340">
+
+*Rookie Town at 9:30 PM. The game runs on your real local clock, so night falls when it does for you.*
+
+## Who it's for
+
+Everybody. It's easy to pick up and goes as deep as you want. A kid can just walk around and play games. A grown-up can dig into types, stats, builds and the league. No violence, nothing scary.
 
 ## How to play
 
+**In a browser:** open the link above. Your progress saves automatically, and cloud sync lets the same save follow you between your laptop and phone.
+
+**On your own computer:**
+
 1. Install [R](https://cran.r-project.org/) and [RStudio](https://posit.co/download/rstudio-desktop/).
-2. In the RStudio Console run `install.packages("shiny")` once.
+2. In the RStudio Console, run `install.packages(c("shiny", "jsonlite", "curl"))` once.
 3. Open `app.R` and click **Run App**, or run `shiny::runApp("path/to/court-legends")`.
 
-**Controls:** arrow keys or WASD to walk, Space or Enter to talk. There's also an on-screen D-pad.
+**Controls:** arrow keys or WASD to walk, Space or Enter to talk. On a phone, use the on-screen D-pad and A button.
 
-## Features
+## Screenshots
 
-- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2 and Riverside, with tall grass for wild battles
-- **Turn-based basketball battles:** offense (Jumper, Three, Drive, signature moves) and defense (Contest, Block, Steal), with rebounds and stamina
-- **Two gyms:** Splash (shooting) and Blur (speed), each with its own playstyle to read and a badge to earn
-- **Progression with no cap:** stats grow from what you practice; each point costs more the higher it gets
-- **Recruiting and squad:** beat wild creatures, try to recruit them, swap your active creature at any Coach Center
-- **Coins and gear shop:** Speed Shoes, Shooter Sleeve, Lockdown Gloves, Headband, Gatorade
-- **Save files:** progress saves automatically after every battle
+| Game Boy look, daytime | Game Boy look, night |
+| --- | --- |
+| <img src="screenshots/gameboy-battle-day.png" alt="Game Boy style battle: Blazehoop vs Swiftclaw with move buttons for Jumper, Three, Drive, Deep Three, Rest and Gatorade" width="330"> | <img src="screenshots/gameboy-battle-night.png" alt="The same battle screen in darker night shades: Blazehoop vs Blurmander, with defense buttons" width="330"> |
+| Pick a shot. Every move shows its points and stamina cost. | After 8 PM the battle screen switches to darker night shades. |
 
-## Creatures
-
-| Creature | Style | Signature move |
-|---|---|---|
-| Blazehoop | Shooter | Deep Three (4 pts) |
-| Dunkadon | Big defender | Posterizer (drains stamina) |
-| Swishtail | Fast slasher | Ankle Breaker (ignores defense) |
-| Rimrattler | All-rounder (wild) | Bank Shot |
-| Glasshog | Rebounder (wild) | Putback Slam |
-| Zoomander | Speedster (wild) | Blur Step |
-
-## Gameplay screenshots
+| Hall of Fame | Gear shop |
+| --- | --- |
+| <img src="screenshots/hall-of-fame.png" alt="Hall of Fame card with a retired No. 26 Phantomtail banner showing its career record, best game and trophies" width="330"> | <img src="screenshots/gear-shop-rare-item.png" alt="Gear shop with quick-buy Gatorade buttons and today's rare item, a Scouting report for 300 coins" width="330"> |
+| Retire a legend's jersey. Its banner hangs in the Coach Center for good. | Quick-buy Gatorade, plus one rare item a day that changes at 8 AM. |
 
 | 1v1: Night Owl Nia | 2v2: Pickup battle |
 | --- | --- |
-| <img src="screenshots/night-owl-nia-1v1.png" alt="Blazehoop beats Night Owl Nia’s Zoomander 11–6 and earns XP and coins" width="330"> | <img src="screenshots/pickup-2v2.png" alt="A pair of Blazehoops face Zoomander and Glasshog, with pass and shot options visible" width="330"> |
-| Blazehoop seals the 11–6 win with a three. | Scout the opposing duo, then decide whether to shoot, drive, or pass. |
+| <img src="screenshots/night-owl-nia-1v1.png" alt="Blazehoop beats Night Owl Nia's Zoomander 11–6 and earns XP and coins" width="330"> | <img src="screenshots/pickup-2v2.png" alt="A pair of Blazehoops face Zoomander and Glasshog, with pass and shot options visible" width="330"> |
+| Blazehoop seals the 11–6 win with a three. | Scout the other duo, then shoot, drive, or pass. |
 
-## What’s in the repo
+## Features
 
-Start with [`app.R`](app.R) to run the game. It connects the maps, basketball rules, menus, squad management, and saves. The other R files are modules loaded by the app, not separate programs to run.
+- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2 and Riverside, with tall grass for wild battles.
+- **Turn-based basketball:** Jumper, Three, Drive and signature moves on offense; Contest, Block and Steal on defense. Rebounds and stamina matter every trip.
+- **On Fire:** hit 3 threes in a row and you get the ball again. The CPU plays by the same rule.
+- **Type matchups:** six types on a wheel (Fire > Ice > Water > Earth > Volt > Wind > Fire). Shots against a type you beat are 6% more likely to go in.
+- **1v1 and 2v2**, with a switchable **Game Boy look** and a night palette.
+- **Gyms and badges:** Splash (shooting) and Blur (speed), each with its own playstyle to read.
+- **Build your creature:** create your own, train at the Coach Lab and weight room, unlock defense specialties, swap move loadouts, and evolve at levels 10 and 25.
+- **League season:** a 10-week season against CPU teams, then a top-four playoff for the trophy.
+- **Living world:** a real clock drives day and night, gym hours, night-only creatures and rain. Roaming trainers travel, play each other and level up while you're away.
+- **Gear shop:** gear, Gatorade, and one rare item a day (Extra stamina, Move scroll, Lucky headband, Hot hand charm, Scouting report).
+- **Hall of Fame:** retire a creature at Lv 25 or after 100 wins and hang its jersey for good.
+- **Saves:** three save slots, autosave, export/import codes and cloud sync.
+
+## Creatures
+
+| Creature | Type | Style | Signature move | Evolves into |
+|---|---|---|---|---|
+| Blazehoop | Fire | Shooter | Deep Three (4 pts) | Infernodunk → Novablaze |
+| Dunkadon | Earth | Big defender | Posterizer (drains stamina) | Slamodon → Titanodon |
+| Swishtail | Wind | Fast slasher | Ankle Breaker (ignores defense) | Swiftclaw → Phantomtail |
+| Rimrattler | Water | All-rounder (wild) | Bank Shot | Rimviper → Kingrattle |
+| Glasshog | Ice | Rebounder (wild, night) | Putback Slam | Boardboar → Tuskquake |
+| Zoomander | Volt | Speedster (wild, night) | Blur Step | Blurmander → Warpmander |
+
+## What's in the repo
+
+Start with [`app.R`](app.R) to run the game. It connects the maps, basketball rules, menus, squad and saves. The other R files are modules the app loads, not separate programs. Each one can be removed and the game still runs without that feature.
 
 ### World and battles
 
 | File | What it does |
 |---|---|
-| [`living_world.R`](living_world.R) | Runs the day/night cycle, gym hours, and in-game weather using the player’s local clock. Glasshog and Zoomander come out at night, rain can close outdoor courts, and battles change appearance after dark. |
-| [`roaming_trainers.R`](roaming_trainers.R) | Lets trainers move between towns and routes, challenge you, and play each other. They can gain XP and evolve, and the Coach Center news board catches you up on their results. |
-| [`gameboy_battle.R`](gameboy_battle.R) | Draws the handheld-style 1v1 and 2v2 battle screens, including pixel sprites, stamina bars, play-by-play text, and a darker night palette. The Classic and Game Boy views use the same battle rules. |
-| [`league.R`](league.R) | Runs a 10-week regular season, tracks standings, and seeds the top four teams into the playoffs. Teams compete for a championship trophy and rewards. |
+| [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain can close outdoor courts, and maps and battles go dark at night. |
+| [`roaming_trainers.R`](roaming_trainers.R) | Trainers move between towns and routes, challenge you and play each other. The Coach Center news board catches you up. |
+| [`gameboy_battle.R`](gameboy_battle.R) | The handheld-style 1v1 and 2v2 battle screens, with pixel sprites, stamina bars and a night palette. |
+| [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
+| [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
+| [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |
 
 ### Creatures and progression
 
 | File | What it does |
 |---|---|
-| [`character_creation.R`](character_creation.R) | Lets you create a custom creature with a name, playstyle, position, home court, celebration, and starting stats. |
-| [`coach_drills.R`](coach_drills.R) | Runs Coach Lab practice. Finished games earn drill sessions you can spend on skills such as shooting, ball handling, blocking, steals, or conditioning. |
-| [`defense_specialists.R`](defense_specialists.R) | Adds unlockable defensive specialties such as Super Blocks and Super Steals, with stamina costs and cooldowns where applicable. |
-| [`loadouts.R`](loadouts.R) | Manages learned offensive moves and lets you choose the four you bring into a game. |
-| [`weight_room.R`](weight_room.R) | Adds strength training, bulking, and slimming. Strength and weight affect contact finishes and rebounding, so build choices matter on the court. |
-| [`evolutions.R`](evolutions.R) | Handles optional evolutions at levels 10 and 25, including new names, looks, and stat boosts. |
+| [`character_creation.R`](character_creation.R) | Build a custom creature: name, playstyle, position, home court, celebration and starting stats. |
+| [`coach_drills.R`](coach_drills.R) | Coach Lab practice. Finished games earn drill sessions to spend on skills. |
+| [`defense_specialists.R`](defense_specialists.R) | Unlockable defense specialties like Super Blocks and Super Steals. |
+| [`loadouts.R`](loadouts.R) | Learn new moves and pick the four you bring into a game. |
+| [`weight_room.R`](weight_room.R) | Strength training, bulking and slimming. Strength and weight affect finishes and rebounds. |
+| [`evolutions.R`](evolutions.R) | Optional evolutions at levels 10 and 25. |
+| [`daily_rare_item.R`](daily_rare_item.R) | The gear shop's quick-buy Gatorade and daily rare item. |
+| [`hall_of_fame.R`](hall_of_fame.R) | Career stats per creature and retired-jersey banners. |
 
-[`screenshots/`](screenshots/) holds the current gameplay captures. Earlier screenshots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png), and [Riverside Gym](riverside-gym.png) are still available. [`.gitignore`](.gitignore) keeps local files out of Git, and [`README.md`](README.md) is the page you’re reading.
+[`screenshots/`](screenshots/) holds the gameplay captures. Older shots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png) and [Riverside Gym](riverside-gym.png) are still in the repo.
 
 ## Under the hood
 
 - The world maps are character grids in R; each letter is a tile drawn as SVG.
-- Every shot is a probability computed from the two creatures' stats, then rolled with `runif()`.
-- Game state lives in Shiny `reactiveValues`; progress is saved with `saveRDS()`.
-- Gym difficulty was tuned by simulating hundreds of battles in R.
+- Every shot is a probability built from the two creatures' stats, then rolled with `runif()`.
+- Game state lives in Shiny `reactiveValues`; saves use `saveRDS()` plus cloud sync.
+- New features plug in by wrapping core functions, so each module can be added or removed on its own.
+- Balance is checked by simulating games in R. For example, the XP curve was flattened in v1.17 after the numbers showed Lv 25 took about 490 wins. It now takes about 175.
 
 ## Roadmap
 
-**Current build: v1.16 (Dec. 17, 2026).** The Game Boy battle look, evolutions, league and playoffs, weight room, and both stages of the living world are in. Night battles are part of this build. **Next up: new creatures.**
+**Current build: v1.17 (Dec. 18, 2026).** On Fire, type matchups, the daily rare item, the Hall of Fame, a darker night map and balance fixes. **Next up: new creatures.**
 
 ### Completed
 
-- **Core game:** Explore Rookie Town, Route 1, Blacktop City, Route 2, and Riverside. Two gyms, a gear shop, and Coach Centers are open.
-- **Basketball and progression:** Play 1v1 and squad 2v2, recruit a squad of up to six, and earn XP with no stat cap. Defense, rebounds, signature moves, coins, gear, and consumables are in.
-- **Build your own creature:** Choose your playstyle and starting stats. Train at the Coach Lab and weight room, earn defensive specialties, swap move loadouts, and choose whether to evolve at levels 10 and 25.
-- **Rivals and opponents:** The Rival File tracks how you play and what your rivals remember. Opponents have different playstyles and can read your habits. 2v2 partners can make their own calls.
-- **Living world, stages 1 and 2:** A local clock drives day and night, gym hours, and night-only encounters. In-game rain can close outdoor courts. Trainers roam, play each other, level up, and make the Coach Center news board.
-- **Season and playoffs:** The Riverside League Office runs a 10-week season with CPU teams and a top-four playoff.
-- **Presentation:** The Player Stats screen shows your record and growth. 1v1 and 2v2 have a switchable Game Boy-style battle view, including a night palette. AI assistance is credited in-game.
-- **Play and saves:** The Shiny build supports laptop and phone play, including touch controls, save slots, autosave, and cloud sync between devices.
+- **Core game:** five areas, two gyms, a gear shop and Coach Centers.
+- **Basketball and progression:** 1v1 and 2v2, a squad of up to six, defense, rebounds, signature moves, coins and gear.
+- **Build your own creature:** creation, Coach Lab, weight room, defense specialties, move loadouts and evolutions.
+- **Rivals:** the Rival File tracks how you play, and opponents read your habits.
+- **Living world, stages 1 and 2:** clock-driven day and night, gym hours, weather and roaming trainers.
+- **Season and playoffs** at the Riverside League Office.
+- **v1.17:** On Fire, type matchups, daily rare items, Hall of Fame, darker night map, faster leveling and a Lucky headband fix.
+- **Presentation and saves:** Player Stats screen, Game Boy look, touch controls, save slots, autosave and cloud sync.
 
 ### Next up
 
-- Add **Swatodile** (crocodile/alligator center), **Roodunk** (kangaroo dunker), **Slidewing** (penguin defender), and **Twisterhoop** (wind-themed creature).
-- Build on the night update with dawn and dusk encounters and glowing streetlights.
+- New creatures: **Swatodile** (crocodile center), **Roodunk** (kangaroo dunker), **Slidewing** (penguin defender) and **Twisterhoop** (wind creature).
+- Dawn and dusk encounters and glowing streetlights.
 
-### 2027 development plan
+### 2027 plan
 
-Target windows are tentative and may move as features are tested.
+Target windows are rough and may move.
 
 | Target | Planned work |
 |---|---|
-| **February** | Automate tests and Shiny deployments from GitHub. |
-| **February–March** | Move cloud saves from Google Sheets to Supabase/Postgres and add player accounts. |
-| **March** | Build a balance simulator to flag overpowered moves and matchups. |
-| **April** | Add ghost battles so friends can play against a squad that uses your habits. |
-| **April–May** | Add live, turn-based online PvP. |
-| **May** | Add a ranked ladder for online games. |
-| **June** | Show live win probability during games. |
-| **June–July** | Add shot charts for each creature. |
-| **July** | Add a public league stats page. |
-| **July–August** | Add possession-by-possession replays. |
-| **August** | Explore real local weather and more indoor courts as alternatives in bad weather. |
-| **August–September** | Extend the living world to simulate a full season while you’re away. |
-| **September** | Generate new routes between towns. |
-| **October** | Add push notifications and animate the handheld-style sprites. |
-| **November** | Work on offline browser play with webR. |
-| **November–December** | Polish one web app across desktop, phone, and tablet. |
-| **December** | Add clean, game-only rival and gym-leader trash talk. |
+| **February** | Automated tests and deploys from GitHub. |
+| **February–March** | Move cloud saves to Supabase and add player accounts. |
+| **March** | A balance simulator that flags overpowered moves and matchups. |
+| **April** | Ghost battles: friends play against a squad that copies your habits. |
+| **April–May** | Live, turn-based online battles. |
+| **May** | A ranked ladder. |
+| **June–July** | Live win probability and shot charts per creature. |
+| **July–August** | A public league stats page and possession-by-possession replays. |
+| **Fall** | Real local weather, more indoor courts, new routes and animated sprites. |
+| **Winter** | Offline play with webR, one polished app for every device, and game-only trash talk from rivals and gym leaders. |
 
 ### Ideas for later
 
-- **More ways to play:** wild 2v2 pickup crews, seasonal draft nights, three-point and dunk contests, 2v2 combo plays, and pregame plans.
-- **More depth:** Court types, creature type matchups, rare hot streaks and and-ones, rival grudges, rotating gear, and a legendary creature quest.
-- **More reasons to come back:** Trophies and achievements, a Scout Book, a Hall of Fame, and a shareable highlight mixtape.
-- **Sharing and upkeep:** Explore an itch.io release, share development updates on r/rstats and LinkedIn, and keep package versions and backups documented.
+- **More ways to play:** wild 2v2 crews, draft nights, three-point and dunk contests, and 2v2 combo plays.
+- **More depth:** court types, and-ones, rival grudges, rotating gear and a legendary creature quest.
+- **More reasons to come back:** trophies, a Scout Book and a shareable highlight mixtape.
+- **Sharing:** an itch.io release, updates on r/rstats and LinkedIn, and award entries.
+
+## Credits
+
+Designed and directed by Qumonie Knox. Built with help from AI coding assistants (Claude), which is also credited in the game.
