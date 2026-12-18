@@ -134,7 +134,7 @@ make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "
 
 # ---- Progression formulas -----------------------------------
 train_need <- function(stat) ceiling(10 * (stat / 50)^2)   # practice for the next +1
-xp_needed  <- function(level) round(50 * level^1.5)        # XP for the next level
+xp_needed  <- function(level) round(35 * level^1.25)       # XP for the next level (~35 wins to Lv 10, ~175 to Lv 25)
 ovr <- function(cr) round(mean(c(cr$shooting, cr$speed, cr$defense)))
 
 # ---- Offense moves ------------------------------------------
@@ -1881,12 +1881,16 @@ load_module <- function(f) {
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
 LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
+DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
+OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
+TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
+HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
@@ -2182,6 +2186,7 @@ server <- function(input, output, session) {
         uiOutput("squad"),
         if (EV_ON) uiOutput("evo_hub"),
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
+        if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
@@ -2227,6 +2232,7 @@ server <- function(input, output, session) {
 
     } else if (rv$stage == "shop") {
       tagList(
+        if (DR_ON) uiOutput("dr_shop"),   # quick-buy Gatorade + today's rare item (daily_rare_item.R)
         div(class = "card",
             div(class = "who", "Gear shop"),
             h3("Gear up, coach"),
@@ -2274,6 +2280,7 @@ server <- function(input, output, session) {
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
+  if (DR_ON) dr_server(input, output, rv)   # daily_rare_item.R
 
   output$dialog <- renderUI({
     if (!nzchar(rv$dialog)) return(div(class = "dialog", style = "color:#9aa4b2", "..."))
@@ -2892,6 +2899,8 @@ server <- function(input, output, session) {
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
+  # Hall of Fame (hall_of_fame.R)
+  if (HF_ON) hf_server(input, output, rv)
 
   start_duo <- function(trainer = NULL, id = NULL) {
     p <- rv$player

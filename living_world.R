@@ -8,8 +8,8 @@
 #   - Day and night: day runs 6 AM to 8 PM, night 8 PM to 6 AM.
 #     Night creatures (Glasshog, Zoomander) only come out at night and
 #     sleep through the day. Day creatures (Blazehoop, Dunkadon,
-#     Swishtail, Rimrattler) sleep at night. Outdoor maps get darker
-#     at night.
+#     Swishtail, Rimrattler) sleep at night. Outdoor maps get evenly
+#     darker at night, with no light circle around the player.
 #   - Gym hours: Blacktop Gym and Riverside Gym open at 8 AM and close
 #     at 10 PM, player's local time. The doors stay shut while they're
 #     closed, and anyone still inside won't play until morning.
@@ -167,10 +167,11 @@ lw_map_svg <- function(svg, mk, pos, rv) {
   night <- lw_is_night(rv); rain <- lw_raining(rv); open <- lw_gyms_open(rv)
 
   if (outdoors && night) {
+    # Real night: a blue multiply tint (darkens every color, no gray wash)
+    # plus a thin navy layer. No light follows the player.
     extra <- c(extra,
-      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#0a1540" opacity="0.45" pointer-events="none"/>', W, H),
-      sprintf('<circle cx="%g" cy="%g" r="34" fill="#ffe9a8" opacity="0.18" shape-rendering="auto" pointer-events="none"/>',
-              (pos[2] - 0.5) * TS, (pos[1] - 0.5) * TS))
+      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#3a4c9a" style="mix-blend-mode:multiply" pointer-events="none"/>', W, H),
+      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#040a24" opacity="0.30" pointer-events="none"/>', W, H))
   }
   if (outdoors && rain) {
     extra <- c(extra,

@@ -170,7 +170,7 @@ ds_on_new <- function(cr) {
 # ---- Lines and buttons for app.R --------------------------------------
 ds_label <- function(k) {
   sp <- DS_SPECIALISTS[[k]]
-  sprintf("❄ %s (-%d stamina, then recharges)", sp$name, sp$cost)
+  sprintf("\u2744 %s (-%d stamina, then recharges)", sp$name, sp$cost)
 }
 ds_button <- function(cr, id = "df_Spec") {
   k <- ds_active(cr)

@@ -6,6 +6,7 @@
 #   Offense: Shooting drill, Ball-handling drill
 #   Defense: Block drill, Steal drill
 #   Other:   Conditioning
+#   Weight room: Strength drill, Bulk up, Slim down (added by weight_room.R)
 #
 # A drill adds practice, the same practice that moves in games add, and turns
 # into stat points with the same rule (train_need), plus a little XP. You earn
@@ -41,6 +42,8 @@ CD_DRILLS <- list(
                    practice = list(stamina = 10),
                    desc = "Suicides on the baseline. Stamina practice.")
 )
+# Headings in the drill list. weight_room.R adds a "Weight room" section.
+CD_SIDES <- c(offense = "Offense", defense = "Defense", other = "Conditioning")
 CD_BANK <- 3      # drills you can save up
 CD_XP   <- 10     # a game gives 15 to 60+, so a drill is a small nudge
 
@@ -71,7 +74,8 @@ cd_set <- function(p, i, cr) {
 cd_apply <- function(cr, practice) {
   lines <- character(0)
   cr$train <- cr$train %||% list(shooting = 0, speed = 0, defense = 0, stamina = 0)
-  for (k in names(practice)) cr$train[[k]] <- (cr$train[[k]] %||% 0) + practice[[k]]
+  for (k in intersect(names(practice), c("shooting", "speed", "defense", "stamina")))
+    cr$train[[k]] <- (cr$train[[k]] %||% 0) + practice[[k]]
   for (s in c("shooting", "speed", "defense")) {
     while (cr$train[[s]] >= train_need(cr[[s]])) {
       cr$train[[s]] <- cr$train[[s]] - train_need(cr[[s]])
@@ -83,6 +87,11 @@ cd_apply <- function(cr, practice) {
     cr$train$stamina <- cr$train$stamina - train_need(cr$max_stamina / 2)
     cr$max_stamina <- cr$max_stamina + 2
     lines <- c(lines, sprintf("Conditioning paid off: max stamina +2 (now %d)", cr$max_stamina))
+  }
+  # weight_room.R: strength practice and weight changes
+  if (exists("wr_drill_apply", mode = "function")) {
+    w <- tryCatch(wr_drill_apply(cr, practice), error = function(e) NULL)
+    if (!is.null(w)) { cr <- w$cr; lines <- c(lines, w$lines) }
   }
   cr$xp <- (cr$xp %||% 0) + CD_XP
   lines <- c(lines, sprintf("+%d XP", CD_XP))
@@ -183,9 +192,12 @@ cd_server <- function(id, player, set_player, back, open_respec = NULL) {
         selectInput(ns("who"), "Who practices", choices = who, selected = sel, width = "100%"),
         div(class = "cd-tip", sprintf("%s: %d offense and %d defense sessions so far.",
                                       cr$name, cr$cd_off_total %||% 0, cr$cd_def_total %||% 0)),
-        div(class = "cd-side", "Offense"), side_rows("offense"),
-        div(class = "cd-side", "Defense"), side_rows("defense"),
-        div(class = "cd-side", "Conditioning"), side_rows("other"),
+        if (exists("wr_coach_line", mode = "function"))
+          div(class = "cd-tip", tryCatch(wr_coach_line(cr), error = function(e) NULL)),
+        lapply(names(CD_SIDES), function(sd) {
+          rows <- side_rows(sd)
+          if (length(rows)) tagList(div(class = "cd-side", CD_SIDES[[sd]]), rows)
+        }),
         if (!is.null(reset_line)) div(style = "margin-top:10px", reset_line))
     })
     output$msg <- renderUI(if (length(msg())) div(class = "cd-msg", lapply(msg(), div)))
