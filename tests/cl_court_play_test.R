@@ -5,8 +5,8 @@ stopifnot(cl_court_type("city") == "blacktop",
           cl_court_type("gym2") == "hardwood",
           cl_court_type("route1") == "park",
           cl_plan_key("bogus") == "balanced",
-          isTRUE(all.equal(cl_court_shot_mod("park", "paint", "Drive", TRUE), .07)),
-          isTRUE(all.equal(cl_court_shot_mod("park", "lock", "Drive", FALSE), -.01)),
+          isTRUE(all.equal(cl_court_shot_mod("rainy_park", "paint", "Drive", TRUE), .07)),
+          isTRUE(all.equal(cl_court_shot_mod("rainy_park", "lock", "Drive", FALSE), -.01)),
           cl_court_shot_mod("hardwood", "balanced", "Three", TRUE) == .02)
 p <- list(points = 6, shooting = 80, name = "Blazehoop")
 yes <- function() 0
@@ -25,3 +25,5 @@ base <- function(att, def, off_move, def_move) {
 r <- cl_play_resolve(base, p, list(), "Three", "Contest", "hardwood", "arc", TRUE)
 stopifnot(identical(r$att, p))
 cat("Court play checks passed\n")
+
+stopifnot(cl_court_type("town", rainy=TRUE) == "rainy_park", cl_court_type("town") == "park", cl_court_type("town", TRUE, TRUE) == "hardwood", cl_court_shot_mod("park", "balanced", "Three", TRUE)==0)

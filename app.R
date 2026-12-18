@@ -1913,6 +1913,8 @@ lw_call <- function(f, default, ...) {
 }
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
 CREATURES_ON <- load_module("cl_creatures.R") && isTRUE(cl_register_creatures())
+# Preserve the original clock/weather encounter pool; new routes use cl_wild_kind.
+if (CREATURES_ON && LW_ON) LW_DAY_KINDS <- function() setdiff(CL_LEGACY_KINDS, LW_NIGHT_KINDS)
 cl_duo_allowed <- function(cr, move) {
   m <- moves[[move]]
   !is.null(m) && move %in% lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), cr) && isTRUE(cr$stamina >= m$cost)
@@ -1944,8 +1946,9 @@ server <- function(input, output, session) {
   if (CN_ON) cl_notebook_server(input, output, rv, save_game)
   cl_tipoff <- function(id, trainer) {
     if (!CL_PLAY_ON) return(invisible(NULL))
-    indoors <- lw_call("lw_raining", FALSE, rv) && lw_call("lw_on_outdoor_court", FALSE, rv, id, trainer)
-    rv$cl_court <- cl_court_type(rv$map, indoors)
+    rainy <- lw_call("lw_raining", FALSE, rv)
+    indoors <- rainy && lw_call("lw_on_outdoor_court", FALSE, rv, id, trainer)
+    rv$cl_court <- cl_court_type(rv$map, indoors, rainy)
     rv$cl_plan <- cl_plan_key(input$cl_game_plan)
     rv$log <- c(rv$log, cl_court_notice(rv$cl_court, rv$cl_plan))
   }

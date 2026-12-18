@@ -1,14 +1,16 @@
 # Court surface, next-game tactics, and contact finishes for Court Legends.
 # No persistent state is required. Load using app.R's optional module loader.
 cl_court_types <- list(
-  park = list(label = "Park court", drive = .03, arc = -.02),
+  park = list(label = "Dry park", drive = 0, arc = 0),
+  rainy_park = list(label = "Rainy park", drive = .03, arc = -.02),
   blacktop = list(label = "Blacktop", drive = .02, arc = 0),
   hardwood = list(label = "Indoor hardwood", drive = 0, arc = .02)
 )
 
-cl_court_type <- function(map, moved_indoors = FALSE) {
+cl_court_type <- function(map, moved_indoors = FALSE, rainy = FALSE) {
   if (isTRUE(moved_indoors) || map %in% c("gym", "gym2")) return("hardwood")
   if (identical(map, "city")) return("blacktop")
+  if (isTRUE(rainy) && map %in% c("town", "route1", "route2", "riverside")) return("rainy_park")
   "park"
 }
 
@@ -31,7 +33,8 @@ cl_plan_ui <- function() {
 cl_court_notice <- function(court, plan) {
   court_info <- cl_court_types[[court]]
   desc <- switch(court,
-                 park = "Drives +3 percentage points; threes -2.",
+                 park = "No surface modifier.",
+                 rainy_park = "Drives +3 percentage points; threes -2.",
                  blacktop = "Drives +2 percentage points.",
                  hardwood = "Threes +2 percentage points.")
   sprintf("%s: %s Game plan: %s.", court_info$label, desc,

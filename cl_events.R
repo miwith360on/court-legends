@@ -116,7 +116,7 @@ cl_ev_server <- function(input, output, rv, save_game) {
       if (!is.null(a) && length(a$log)) tags$ul(lapply(a$log, tags$li))
     )
   })
-  observeEvent(input$cl_ev_open, change(function(p) cl_ev_offer(p, setdiff(names(species), STARTERS))), ignoreInit = TRUE)
+  observeEvent(input$cl_ev_open, change(function(p) cl_ev_offer(p, setdiff(names(species), c(STARTERS, "Crownstorm")))), ignoreInit = TRUE)
   observeEvent(input$cl_ev_pick, change(function(p) {
     cl_ev_pick(p, input$cl_ev_kind, function(kind) {
       if (!kind %in% names(species)) return(NULL)
