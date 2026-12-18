@@ -4,7 +4,9 @@ A Pokémon-style basketball RPG built entirely in **R + Shiny** by Qumonie Knox.
 
 Walk around a retro tile world, battle streetballers and gym leaders in turn-based 1v1 games, level up with no stat cap, recruit wild creatures and build a squad.
 
-![Blacktop City](blacktop-city.png)
+<img src="screenshots/rookie-town-night.png" alt="Rookie Town after dark, with Blazehoop on the map and a notice that night creatures are out" width="340">
+
+*Rookie Town after dark. Night creatures are out and gyms are closed until morning.*
 
 ## How to play
 
@@ -35,9 +37,12 @@ Walk around a retro tile world, battle streetballers and gym leaders in turn-bas
 | Glasshog | Rebounder (wild) | Putback Slam |
 | Zoomander | Speedster (wild) | Blur Step |
 
-![Riverside](riverside.png)
+## Gameplay screenshots
 
-![Riverside Gym](riverside-gym.png)
+| 1v1: Night Owl Nia | 2v2: Pickup battle |
+| --- | --- |
+| <img src="screenshots/night-owl-nia-1v1.png" alt="Blazehoop beats Night Owl Nia’s Zoomander 11–6 and earns XP and coins" width="330"> | <img src="screenshots/pickup-2v2.png" alt="A pair of Blazehoops face Zoomander and Glasshog, with pass and shot options visible" width="330"> |
+| Blazehoop seals the 11–6 win with a three. | Scout the opposing duo, then decide whether to shoot, drive, or pass. |
 
 ## What’s in the repo
 
@@ -63,7 +68,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`weight_room.R`](weight_room.R) | Adds strength training, bulking, and slimming. Strength and weight affect contact finishes and rebounding, so build choices matter on the court. |
 | [`evolutions.R`](evolutions.R) | Handles optional evolutions at levels 10 and 25, including new names, looks, and stat boosts. |
 
-[`blacktop-city.png`](blacktop-city.png), [`riverside.png`](riverside.png), and [`riverside-gym.png`](riverside-gym.png) are screenshots for this page. [`.gitignore`](.gitignore) keeps local files out of Git, and [`README.md`](README.md) is the page you’re reading.
+[`screenshots/`](screenshots/) holds the current gameplay captures. Earlier screenshots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png), and [Riverside Gym](riverside-gym.png) are still available. [`.gitignore`](.gitignore) keeps local files out of Git, and [`README.md`](README.md) is the page you’re reading.
 
 ## Under the hood
 
