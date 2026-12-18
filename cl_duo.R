@@ -2,9 +2,9 @@
 # No changes to saved objects or Living World. Candidate species use the
 # caller's existing time-aware selector rather than introducing another pool.
 cl_duo_crews <- list(
-  list(name = "Baseline Bandits", style = c("gunner", "slasher")),
-  list(name = "Backboard Crew", style = c("lockdown", "grinder")),
-  list(name = "Corner Cutters", style = c("slasher", "gunner"))
+  list(name = "Baseline Bandits", persona = c("Gunner", "Slasher")),
+  list(name = "Backboard Crew", persona = c("Grinder", "Clutch")),
+  list(name = "Corner Cutters", persona = c("Slasher", "Hothead"))
 )
 
 cl_duo_pick_crew <- function(make, pick_kind, level,
@@ -12,8 +12,9 @@ cl_duo_pick_crew <- function(make, pick_kind, level,
   crew <- cl_duo_crews[[crew_index]]
   opponents <- lapply(seq_len(2L), function(slot) {
     # Keep the normal pickup level range; styles distinguish rival crews.
-    make(max(1, level + sample(c(-1L, 0L), 1L)),
-         kind = pick_kind(), style = crew$style[[slot]])
+    opponent <- make(max(1, level + sample(c(-1L, 0L), 1L)), kind = pick_kind())
+    opponent$persona <- crew$persona[[slot]]
+    opponent
   })
   list(name = crew$name, opponents = opponents)
 }
