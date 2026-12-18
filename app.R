@@ -70,7 +70,7 @@ upgrade_save <- function(p) {
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
 COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
                   "cd_seen",   # cd_seen: games already turned into coach lab drills (coach_drills.R)
-                  "world")     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
+                  "world", "court_progress", "court_notebook", "cl_events")     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -117,7 +117,7 @@ recruit_chance <- function(p, cpu) {
 make_cpu <- function(level, kind = NULL, style = NULL, boost = 0, boost_stat = "shooting") {
   lvl  <- max(1, level)
   if (!is.null(kind) && !(kind %in% names(species))) kind <- ev_call("evo_base_of", NULL, kind)
-  cpu  <- new_creature(kind %||% sample(names(species), 1), lvl)
+  cpu  <- new_creature(kind %||% sample(get0("CL_LEGACY_KINDS", ifnotfound = names(species)), 1), lvl)
   bump <- (lvl - 1) * 2
   cpu$shooting    <- cpu$shooting + bump
   cpu$speed       <- cpu$speed + bump
@@ -324,13 +324,20 @@ resolve_possession <- function(att, def, off_move, def_move) {
   att$stamina <- att$stamina - m$cost
   # Strength on drives and slams (weight_room.R)
   power  <- wr_call("wr_shot_mod", 0, att, def, off_key, is_sig, sig)
-  chance <- clamp(make_chance(att, def, m) + dmod - chill + power)
+  ctx <- attr(att, "cl_play_context", exact = TRUE)
+  cb <- if (is.null(ctx)) 0 else cl_court_shot_mod(ctx$court, ctx$plan, off_key, ctx$player_attacks)
+  chance <- clamp(make_chance(att, def, m) + dmod - chill + power + cb)
   made   <- runif(1) < chance
   out$made <- made
 
   if (made) {
     att$points <- att$points + m$pts
     result <- sprintf("BUCKET! +%d", m$pts)
+    if (!is.null(ctx)) {
+      ao <- cl_and_one(att, def_move, out$contact, off_key, made)
+      att <- ao$att
+      if (!is.null(ao$message)) result <- paste(result, ao$message)
+    }
     if (is_sig && identical(sig$effect, "drain")) {
       def$stamina <- max(0, def$stamina - 25)
       result <- paste(result, sprintf("%s is shook (-25 stamina)", def$name))
@@ -1807,7 +1814,7 @@ stats_panel <- function(p) {
                div(class = "cls-kicker", "Player stats"),
                div(class = "cls-muted", "Pick your first creature in the coach lab to see your stats.")))
   }
-  tagList(st_header(p), st_attributes(p), st_progress(p), st_squad(p), st_rivals(p))
+  tagList(st_header(p), st_attributes(p), st_progress(p), st_squad(p), st_rivals(p), if (CP_ON) cl_progress_cards(p), if (CN_ON) tagList(cl_accessory_chip(p), cl_notebook_card(p)))
 }
 
 # ---- Look -----------------------------------------------------------------
@@ -1880,6 +1887,11 @@ load_module <- function(f) {
   tryCatch({ source(f, local = parent.env(environment())); TRUE },
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
+CP_ON <- load_module("cl_progression.R") && exists("cl_progress_record")
+CN_ON <- load_module("cl_notebook.R") && exists("cl_notebook_server")
+CE_ON <- load_module("cl_events.R") && exists("cl_ev_server")
+CL_PLAY_ON <- load_module("cl_court_play.R") && exists("cl_play_resolve")
+CL_DUO_ON <- load_module("cl_duo.R") && exists("cl_duo_get_play")
 LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
 DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
@@ -1900,6 +1912,11 @@ lw_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
+CREATURES_ON <- load_module("cl_creatures.R") && isTRUE(cl_register_creatures())
+cl_duo_allowed <- function(cr, move) {
+  m <- moves[[move]]
+  !is.null(m) && move %in% lo_call("lo_off_buttons", setdiff(names(moves), "Rest"), cr) && isTRUE(cr$stamina >= m$cost)
+}
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
 rt_call <- function(f, default, ...) {
   if (!isTRUE(get0("RT_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
@@ -1924,6 +1941,18 @@ server <- function(input, output, session) {
     tz      = 0, import_slot = NULL
   )
   stats_server(input, output, function() rv$player)
+  if (CN_ON) cl_notebook_server(input, output, rv, save_game)
+  cl_tipoff <- function(id, trainer) {
+    if (!CL_PLAY_ON) return(invisible(NULL))
+    indoors <- lw_call("lw_raining", FALSE, rv) && lw_call("lw_on_outdoor_court", FALSE, rv, id, trainer)
+    rv$cl_court <- cl_court_type(rv$map, indoors)
+    rv$cl_plan <- cl_plan_key(input$cl_game_plan)
+    rv$log <- c(rv$log, cl_court_notice(rv$cl_court, rv$cl_plan))
+  }
+  cl_resolve <- function(att, def, off_move, def_move, player_attacks) {
+    if (!CL_PLAY_ON || is.null(rv$cl_court)) return(resolve_possession(att, def, off_move, def_move))
+    cl_play_resolve(resolve_possession, att, def, off_move, def_move, rv$cl_court, rv$cl_plan, player_attacks)
+  }
   # keep the title screen's slot list up to date whenever the game saves
   session$userData$where <- function() list(map = isolate(rv$map), pos = as.numeric(isolate(rv$pos)))
   session$userData$on_save <- function(slot, p) { sl <- isolate(rv$slots); sl[slot] <- list(p); rv$slots <- sl }
@@ -2172,6 +2201,7 @@ server <- function(input, output, session) {
         if (LW_ON) uiOutput("lw_bar"),   # living_world.R
         uiOutput("map"),
         uiOutput("dialog"),
+        if (CL_PLAY_ON) tags$details(tags$summary("Pre-tipoff game plan"), cl_plan_ui()),
         div(class = "pad-wrap",
             div(class = "pad-grid",
                 div(), pad_btn("up", "\u25B2\uFE0E"), div(),
@@ -2187,6 +2217,8 @@ server <- function(input, output, session) {
         if (EV_ON) uiOutput("evo_hub"),
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
+        if (CE_ON) uiOutput("cl_events_card"),
+        if (CL_PLAY_ON) tags$details(tags$summary("Pre-tipoff game plan"), cl_plan_ui()),
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
@@ -2390,7 +2422,7 @@ server <- function(input, output, session) {
           else say(hoops_line(rv$player)),
       g = if (isTRUE(rv$player$rival$active) && runif(1) < 1 / RIVAL_EVERY) start_battle(rv$player$rival$name, rival = TRUE)
           else if (runif(1) < 0.15) start_battle(NULL)
-          else { ln <- lw_call("lw_grass_line", NULL, rv); if (!is.null(ln)) say(ln) }   # sleeping creatures (living_world.R)
+          else { ln <- lw_call("lw_grass_line", NULL, rv); if (CREATURES_ON) ln <- cl_grass_hint(rv$map, rv$player, lw_call("lw_is_night", FALSE, rv)) %||% ln; if (!is.null(ln)) say(ln) }   # sleeping creatures (living_world.R)
     )
   }
 
@@ -2631,7 +2663,10 @@ server <- function(input, output, session) {
       rv$cpu <- make_rival_cpu(p)
     } else if (is.null(tr)) {
       lvl <- if (is.null(trainer)) p$level + (MAPS[[rv$map]]$wild_bonus %||% 0) + sample(c(-1, 0, 0, 1), 1) else p$level
-      rv$cpu <- make_cpu(lvl, kind = lw_call("lw_wild_kind", NULL, rv))   # creatures keep real-life hours (living_world.R)
+      wk <- if (CREATURES_ON && is.null(trainer)) cl_wild_kind(rv$map, p, lw_call("lw_is_night", FALSE, rv), lw_call("lw_awake_kinds", CL_LEGACY_KINDS, rv))
+            else lw_call("lw_wild_kind", NULL, rv)
+      if (CREATURES_ON && !is.null(trainer) && !is.null(wk) && !wk %in% CL_LEGACY_KINDS) wk <- NULL
+      rv$cpu <- make_cpu(lvl, kind = wk)   # creatures keep real-life hours (living_world.R)
     } else {
       rv$cpu <- make_cpu(p$level + (tr$bonus %||% 1), kind = tr$kind, style = tr$style,
                          boost = tr$boost %||% 0, boost_stat = tr$boost_stat %||% "shooting")
@@ -2657,11 +2692,14 @@ server <- function(input, output, session) {
     rv$log <- c(cc_hook("cc_home_line", p, rv$map), rv$log)
     rv$log <- c(rv$log, lw_call("lw_battle_lines", character(0), rv, id, trainer))   # rain moves it indoors (living_world.R)
     rv$read_off <- list(); rv$read_def <- list()
+    if (CN_ON && !rival) rv$log <- c(rv$log, cl_grudge_line(p, trainer))
+    cl_tipoff(id, trainer)
     rv$stage <- "battle"
   }
   observeEvent(input$find, start_battle())
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
+  if (CE_ON) cl_ev_server(input, output, rv, save_game)
 
   output$boss_banner <- renderUI({
     if (rv$stage == "battle" && LG_ON && lg_active(rv)) return(lg_banner(rv))   # league.R
@@ -2784,6 +2822,10 @@ server <- function(input, output, session) {
     }
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
+    if (CP_ON) {
+      pr <- cl_progress_record(p, kind_of(cpu), won, "1v1"); p <- pr$p; lines <- c(lines, pr$lines)
+    }
+    if (CN_ON) p <- cl_notebook_result(p, rv$opponent, rv$opponent %||% cpu$name, won, p$points, cpu$points, rv$log)
     rv$summary <- c(lg_lines, lines)
     save_game(p)
     p
@@ -2800,7 +2842,7 @@ server <- function(input, output, session) {
       dm  <- cpu_def_pick(rv$cpu, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_off))
       dm  <- ds_call("ds_cpu_def", dm, rv$cpu, dm)
       rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
-      r   <- resolve_possession(rv$player, rv$cpu, m, dm)
+      r   <- cl_resolve(rv$player, rv$cpu, m, dm, TRUE)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       p   <- r$att
       cpu <- ds_call("ds_tick", r$def, r$def, !is.null(r$spec))
@@ -2851,7 +2893,7 @@ server <- function(input, output, session) {
       cm  <- cpu_pick(rv$cpu, rv$player, list(my = rv$cpu$points, opp = rv$player$points, target = rv$target, read = rv$read_def))
       rk  <- ds_call("ds_spec", NULL, d)$base %||% d   # the AI reads a specialty as its base move
       rv$read_def[[rk]] <- (rv$read_def[[rk]] %||% 0) + 1
-      r   <- resolve_possession(rv$cpu, rv$player, cm, d)
+      r   <- cl_resolve(rv$cpu, rv$player, cm, d, FALSE)
       if (!is.null(attr(cm, "think"))) r$msg <- paste(attr(cm, "think"), r$msg)
       cpu <- r$att
       p   <- ds_call("ds_tick", r$def, r$def, !is.null(r$spec))
@@ -2912,6 +2954,9 @@ server <- function(input, output, session) {
     bonus <- if (is.null(id)) 0 else 1
     rv$team  <- list(a, b)
     wk <- function() if (is.null(id)) lw_call("lw_wild_kind", NULL, rv)   # a wild duo keeps real-life hours (living_world.R)
+    crew <- if (CL_DUO_ON && is.null(id) && is.null(trainer)) cl_duo_pick_crew(make_cpu, wk, lvl) else NULL
+    if (!is.null(crew)) trainer <- crew$name
+    if (!is.null(crew)) rv$cpus <- crew$opponents else
     rv$cpus  <- list(make_cpu(lvl + bonus + sample(c(-1, 0), 1), kind = wk()), make_cpu(lvl + bonus + sample(c(-1, 0), 1), kind = wk()))
     for (q in 1:2) rv$cpus[[q]] <- ds_call("ds_cpu_setup", rv$cpus[[q]], rv$cpus[[q]], id, q)
     for (q in 1:2) rv$cpus[[q]] <- lo_call("lo_cpu", rv$cpus[[q]], rv$cpus[[q]])
@@ -2931,6 +2976,8 @@ server <- function(input, output, session) {
     rv$log <- c(persona_line(rv$cpus[[2]]), persona_line(rv$cpus[[1]]), rv$log)
     rv$log <- c(cc_hook("cc_home_line", rv$player, rv$map), rv$log)
     rv$read_off <- list(); rv$read_def <- list()
+    if (CN_ON && !is.null(id)) rv$log <- c(rv$log, cl_grudge_line(p, trainer))
+    cl_tipoff(id, trainer)
     rv$stage <- "duo"
   }
 
@@ -2987,6 +3034,7 @@ server <- function(input, output, session) {
               act_btn(paste0("mv:", m), if (m %in% names(moves)) move_label(m) else lo_call("lo_label", m, m))),
             if (sig_ready(sh) && lo_call("lo_carries_sig", TRUE, sh)) act_btn("mv:Sig", sprintf("%s (%d pts, -%d stamina)", s$name, s$pts, s$cost), "btn btn-sig"),
             if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
+            if (CL_DUO_ON) lapply(cl_duo_play_codes(tm, rv$duo_sel, rv$duo_assist, cl_duo_allowed), function(name) act_btn(paste0("combo:", name), sprintf("%s (-%d passer stamina)", name, cl_duo_plays[[name]]$cost), "btn btn-quiet")),
             if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
             act_btn("mv:Rest", "Rest (+30 stamina)"),
             if ((tm[[1]]$drinks %||% 0) > 0) act_btn("drink", sprintf("Gatorade for %s (+40)", sh$name), "btn btn-drink"))
@@ -3035,6 +3083,10 @@ server <- function(input, output, session) {
     a$bench[[1]] <- b
     lines <- c(lines, sprintf("+%d coins (you have %d)", coins, a$coins))
     if (won) lines <- c(lines, cc_hook("cc_celebrate_line", a))
+    if (CP_ON) {
+      pr <- cl_progress_record(a, vapply(cp, kind_of, character(1)), won, "2v2"); a <- pr$p; lines <- c(lines, pr$lines)
+    }
+    if (CN_ON) a <- cl_notebook_result(a, if (is.null(rv$opponent_id)) NULL else rv$opponent, rv$opponent %||% "Pickup duo", won, team_pts(tm), team_pts(cp), rv$log, "2v2")
     rv$summary <- lines
     rv$player <- a
     save_game(a)
@@ -3059,6 +3111,18 @@ server <- function(input, output, session) {
 
     if (rv$phase == "offense") {
       i <- rv$duo_sel
+      combo <- NULL
+      if (startsWith(a, "combo:")) {
+        if (!CL_DUO_ON) return()
+        name <- sub("^combo:", "", a)
+        combo <- cl_duo_get_play(name, tm, i, rv$duo_assist, cl_duo_allowed)
+        if (is.null(combo)) return()
+        tm[[i]]$stamina <- tm[[i]]$stamina - combo$cost
+        i <- 3L - i
+        rv$duo_sel <- i
+        a <- paste0("mv:", combo$move)
+        rv$log <- c(sprintf("COMBO: %s!", name), rv$log)
+      }
       if (a == "pass") {
         if (rv$duo_assist) return()
         rv$log <- c(sprintf("%s swings it to %s.", tm[[i]]$name, tm[[3 - i]]$name), rv$log)
@@ -3090,14 +3154,15 @@ server <- function(input, output, session) {
       shooter <- tm[[i]]
       # an assisted shot: a temporary boost to the shooting stat, removed after
       boost_stat <- if (m == "Sig") sig_moves[[kind_of(shooter)]]$stat else (moves[[m]] %||% lo_call("lo_move", NULL, m))$stat
-      if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] + 16
+      shot_boost <- if (!is.null(combo)) combo$boost else if (rv$duo_assist) 16 else 0
+      if (shot_boost > 0 && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] + shot_boost
       dm <- cpu_def_pick(cp[[i]], list(my = team_pts(cp), opp = team_pts(tm), target = DUO_TARGET, read = rv$read_off))
       dm <- ds_call("ds_cpu_def", dm, cp[[i]], dm)
       rv$read_off[[rk]] <- (rv$read_off[[rk]] %||% 0) + 1
-      r <- resolve_possession(shooter, cp[[i]], m, dm)
+      r <- cl_resolve(shooter, cp[[i]], m, dm, TRUE)
       if (!is.null(attr(dm, "think"))) r$msg <- paste(attr(dm, "think"), r$msg)
       shooter <- r$att
-      if (rv$duo_assist && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] - 16
+      if (shot_boost > 0 && !is.na(boost_stat %||% NA)) shooter[[boost_stat]] <- shooter[[boost_stat]] - shot_boost
       if (m == "Sig") shooter$sig_used <- TRUE
       shooter$train$stamina <- shooter$train$stamina + 1
       mt <- if (m == "Sig") list(stat = sig_moves[[kind_of(shooter)]]$stat, try = 3, make = 2)
@@ -3138,7 +3203,7 @@ server <- function(input, output, session) {
       if (runif(1) < 0.35) {
         k <- 3 - j
         open <- cp[[k]]; open$shooting <- open$shooting + 16
-        r <- resolve_possession(open, helper, cpu_pick(open, helper), "Rest")
+        r <- cl_resolve(open, helper, cpu_pick(open, helper), "Rest", FALSE)
         open <- r$att; open$shooting <- open$shooting - 16
         open$stamina <- open$stamina   # keep
         cp[[k]] <- open
@@ -3146,7 +3211,7 @@ server <- function(input, output, session) {
         msg <- paste(sprintf("Double team on %s, but they kick it out to %s!", shooter$name, open$name), r$msg)
       } else {
         g2 <- guard; g2$defense <- g2$defense + 30   # two defenders in the way
-        r <- resolve_possession(shooter, g2, cm, "Contest")
+        r <- cl_resolve(shooter, g2, cm, "Contest", FALSE)
         cp[[j]] <- r$att
         g <- r$def; g$defense <- g$defense - 30
         tm[[j]] <- g
@@ -3154,7 +3219,7 @@ server <- function(input, output, session) {
       }
       for (q in 1:2) tm[[q]]$train$defense <- tm[[q]]$train$defense + 1
     } else {
-      r <- resolve_possession(shooter, guard, cm, d)
+      r <- cl_resolve(shooter, guard, cm, d, FALSE)
       if (!is.null(attr(cm, "think"))) r$msg <- paste(attr(cm, "think"), r$msg)
       cp[[j]] <- r$att; tm[[j]] <- r$def
       g <- tm[[j]]

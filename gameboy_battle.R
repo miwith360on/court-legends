@@ -545,6 +545,7 @@ gb_menu_2v2 <- function(rv, tp) {
       if (!is.null(s) && sig_ready(sh) && lo_call("lo_carries_sig", TRUE, sh))
         gb_act("mv:Sig", s$name, sprintf("%d PTS  -%d STA", s$pts, s$cost), "gb-sig"),
       if (!rv$duo_assist) gb_act("pass", "Pass", sprintf("To %s +8%%", other$name)),
+      if (isTRUE(get0("CL_DUO_ON", ifnotfound = FALSE))) lapply(cl_duo_play_codes(tm, rv$duo_sel, rv$duo_assist, cl_duo_allowed), function(name) gb_act(paste0("combo:", name), name, sprintf("-%d PASS STA", cl_duo_plays[[name]]$cost))),
       if (i == 2) gb_act("auto", "Partner call", sprintf("%s picks", sh$name)),
       gb_act("mv:Rest", "Rest", "+30 STA"),
       if ((tm[[1]]$drinks %||% 0) > 0) gb_act("drink", "Gatorade", sprintf("+40 STA  x%d", tm[[1]]$drinks))))
