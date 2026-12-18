@@ -94,8 +94,8 @@ cl_ev_server <- function(input, output, rv, save_game) {
     current <- !is.null(p$league) && identical(draft$season, p$league$season)
     active <- cl_ev_draft_open(p)
     try_again <- function(mode) s$best[[mode]] %||% "—"
-    tags$details(class = "card",
-      tags$summary(class = "who", "Coach Center | Draft and contests"),
+    div(class = "card",
+      div(class = "who", "Coach Center | Draft and contests"),
       tags$p(class = "stats", "Draft Night • One prospect in Week 1 of each league season. Leave a bench spot open."),
       if (current) tags$p(class = "stats", paste("CPU picks:", paste(draft$cpu, collapse = ", "))),
       if (current && !is.null(draft$pick)) tags$p(class = "stats", paste("Your pick:", draft$pick)),
