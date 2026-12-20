@@ -1884,6 +1884,7 @@ LG_ON <- load_module("league.R") && exists("lg_server")   # League season and pl
 DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
+CO_ON <- load_module("combo_plays.R") && exists("co_server")   # 2v2 combo plays (combo_plays.R)
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
@@ -2989,6 +2990,7 @@ server <- function(input, output, session) {
             if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
             if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
             act_btn("mv:Rest", "Rest (+30 stamina)"),
+            if (CO_ON) co_buttons(rv),   # combo plays (combo_plays.R)
             if ((tm[[1]]$drinks %||% 0) > 0) act_btn("drink", sprintf("Gatorade for %s (+40)", sh$name), "btn btn-drink"))
       )
     } else {
@@ -3051,6 +3053,8 @@ server <- function(input, output, session) {
     rv$duo_cpu_shooter <- cpu_shooter(rv$cpus)
     rv$duo_assist <- FALSE
   }
+
+  if (CO_ON) co_server(input, output, rv, team_pts, DUO_TARGET, duo_check_end, to_defense)   # combo_plays.R
 
   observeEvent(input$duo_act, {
     if (rv$stage != "duo" || !is.null(rv$winner)) return()
