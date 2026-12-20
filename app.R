@@ -1892,6 +1892,7 @@ GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("g
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
+HM_ON <- load_module("mixtape.R") && exists("hm_server")   # Highlight mixtape (mixtape.R)
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
 # it's always daytime, always dry, and the gyms never close, like before.
@@ -2185,6 +2186,7 @@ server <- function(input, output, session) {
         uiOutput("hub"),
         uiOutput("squad"),
         if (EV_ON) uiOutput("evo_hub"),
+        if (HM_ON) uiOutput("hm_card"),   # highlight mixtape (mixtape.R)
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
         actionButton("find", "Quick battle"),
@@ -2901,6 +2903,7 @@ server <- function(input, output, session) {
   if (EV_ON) evo_server(input, output, rv, save_game)
   # Hall of Fame (hall_of_fame.R)
   if (HF_ON) hf_server(input, output, rv)
+  if (HM_ON) hm_server(input, output, rv)   # mixtape.R
 
   start_duo <- function(trainer = NULL, id = NULL) {
     p <- rv$player
