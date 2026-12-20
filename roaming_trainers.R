@@ -27,6 +27,10 @@
 #     rival's level edge goes up by 1 (at most +2 per time away). Beat
 #     them and it comes back down, like before.
 #
+#   - Personalities (trainer_personalities.R): Grinders get extra runs,
+#     Lazy ones skip games, Hot-headed ones pick fights. Without that file
+#     everyone plays like before.
+#
 # State lives in the save as p$world (moved with the coach on swaps).
 # Old saves and export codes without it start a fresh crew at about your
 # level. If this file is missing or breaks, nobody roams, and the game
@@ -71,6 +75,11 @@ RT_CREW <- list(
 rt_test_opt <- function(name) if (isTRUE(get0("IS_HOSTED", ifnotfound = FALSE))) NULL else getOption(name)
 rt_now <- function() as.numeric(Sys.time())
 rt_first <- function(n) sub("^.* ", "", n)   # "Rover Rico" -> "Rico"
+# Call a trainer_personalities.R helper if it loaded. If it didn't, or the helper errors, use the default.
+rt_tp <- function(f, default, ...) {
+  if (!exists(f, mode = "function")) return(default)
+  tryCatch(get(f, mode = "function")(...), error = function(e) default)
+}
 
 # ---- Creatures keep real-life hours -------------------------------
 rt_night_kind <- function(kind) {
@@ -116,7 +125,7 @@ rt_world <- function(p) {
 rt_creature <- function(id, cr) {
   m <- RT_CREW[[id]]
   cpu <- make_cpu(cr$level, kind = m$kind, style = m$style)
-  cpu
+  rt_tp("tp_creature", cpu, id, cpu)   # Hot-headed: risky shots (trainer_personalities.R)
 }
 
 # XP and level-ups: the same formula the player uses (finish_battle)
@@ -169,9 +178,13 @@ rt_sim_quick <- function(a, b, target = 11) {
 # One 30-minute block of the world: awake trainers pair up and play
 rt_play_slot <- function(w, hour, full = TRUE) {
   awake <- Filter(function(id) rt_awake_at(id, hour), names(RT_CREW))
-  if (length(awake) < 2) return(list(w = w, news = character(0), games = 0))
-  awake <- awake[sample.int(length(awake))]
-  news <- character(0); games <- 0
+  tp <- rt_tp("tp_who_plays", list(ids = awake, w = w), awake, w)   # Lazy ones sit some out (trainer_personalities.R)
+  players <- tp$ids; w <- tp$w
+  ex <- rt_tp("tp_extra_runs", list(w = w, news = character(0)), w, awake, full)   # Grinders get extra runs (trainer_personalities.R)
+  w <- ex$w
+  if (length(players) < 2) return(list(w = w, news = ex$news, games = 0))
+  awake <- players[sample.int(length(players))]
+  news <- ex$news; games <- 0
   for (k in seq(1, length(awake) - 1, by = 2)) {
     ia <- awake[k]; ib <- awake[k + 1]
     A <- w$crew[[ia]]; B <- w$crew[[ib]]
@@ -184,7 +197,8 @@ rt_play_slot <- function(w, hour, full = TRUE) {
     w$crew[[ia]] <- A; w$crew[[ib]] <- B
     win <- if (a_won) ia else ib; los <- if (a_won) ib else ia
     news <- c(news, sprintf("%s beat %s %d-%d.", RT_CREW[[win]]$name, RT_CREW[[los]]$name, max(sc), min(sc)),
-              rt_level_news(ia, A, la), rt_level_news(ib, B, lb))
+              rt_level_news(ia, A, la), rt_level_news(ib, B, lb),
+              rt_tp("tp_after_game", character(0), win, los))   # Hot-headed call-outs (trainer_personalities.R)
     games <- games + 1
   }
   list(w = w, news = news, games = games)
@@ -363,7 +377,7 @@ rt_cooling <- function(rv, id) {
   now <- rt_now()
   last <- rv$player$world$crew[[id]]$last_vs %||% 0
   snub <- rv$rt_snub[[id]] %||% 0
-  now - max(last, snub) < RT_COOLDOWN_MIN * 60
+  now - max(last, snub) < rt_tp("tp_cooldown_min", RT_COOLDOWN_MIN, id, RT_COOLDOWN_MIN) * 60   # (trainer_personalities.R)
 }
 rt_creature_now <- function(rv, id) rt_creature(id, rt_world(rv$player)$crew[[id]])
 
@@ -372,7 +386,8 @@ rt_challenge <- function(rv, id, say) {
   cpu <- rt_creature(id, cr)
   rec <- if ((cr$vs_w + cr$vs_l) > 0) sprintf(" You're %d-%d against me.", cr$vs_l, cr$vs_w) else ""
   rv$rt_pending <- id
-  say(sprintf("%s: %s My %s is Lv %d.%s First to 11?", m$name, m$hi, cpu$name, cr$level, rec), "roam")
+  hi <- rt_tp("tp_hi", m$hi, id, cr, m$hi)   # Hot-headed ones talk trash (trainer_personalities.R)
+  say(sprintf("%s: %s My %s is Lv %d.%s First to 11?", m$name, hi, cpu$name, cr$level, rec), "roam")
 }
 
 # You walked into a roaming trainer, or pressed A next to one. TRUE if someone was there.
@@ -395,7 +410,7 @@ rt_spot <- function(rv, say) {
   for (id in names(h)) {
     if (rt_cooling(rv, id)) next
     tp <- h[[id]]$pos; d <- rv$pos - tp
-    if (!(d[1] == 0 || d[2] == 0) || max(abs(d)) > RT_SIGHT || max(abs(d)) == 0) next
+    if (!(d[1] == 0 || d[2] == 0) || max(abs(d)) > rt_tp("tp_sight", RT_SIGHT, id, RT_SIGHT) || max(abs(d)) == 0) next   # (trainer_personalities.R)
     step <- sign(d); cell <- tp; clear <- TRUE
     while (!all(cell + step == rv$pos)) {
       cell <- cell + step
@@ -419,6 +434,7 @@ rt_not_now <- function(rv) {
   id <- rv$rt_pending; rv$rt_pending <- NULL
   if (is.null(id)) return(invisible())
   s <- rv$rt_snub %||% list(); s[[id]] <- rt_now(); rv$rt_snub <- s
+  rt_tp("tp_ducked", NULL, rv, id)   # a Hot-headed one tells the board (trainer_personalities.R)
 }
 
 # The opponent for a roaming trainer's game (start_battle hook)
@@ -479,7 +495,7 @@ rt_card <- function(rv) {
     m <- RT_CREW[[id]]; cr <- w$crew[[id]]
     where <- if (!is.null(at[[id]])) MAPS[[at[[id]]$map]]$name
              else if (rt_night_kind(m$kind)) "asleep (out at night)" else "home for the night"
-    div(class = "stats", sprintf("%s: %s Lv %d, %d-%d, now in %s", m$name, rt_creature(id, cr)$name, cr$level,
+    div(class = "stats", sprintf("%s%s: %s Lv %d, %d-%d, now in %s", m$name, rt_tp("tp_tag", "", id, cr), rt_creature(id, cr)$name, cr$level,
                                  cr$wins, cr$losses, where))
   })
   news <- rev(utils::tail(w$news, 6))
@@ -506,3 +522,7 @@ rt_server <- function(input, output, rv) {
     isolate(tryCatch(rt_wander(rv), error = function(e) NULL))
   })
 }
+
+# ---- Trainer personalities (trainer_personalities.R) -----------------
+# Grinder, Lazy, Hot-headed. Loaded last so it can use the helpers above.
+TP_ON <- exists("load_module", mode = "function") && load_module("trainer_personalities.R") && exists("tp_of")
