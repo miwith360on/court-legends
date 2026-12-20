@@ -1910,6 +1910,9 @@ cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
   tryCatch(as.character(get(f, mode = "function")(...)), error = function(e) character(0))
 }
+# Indoor gyms, open in the rain (after living_world.R and league.R)
+RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
+HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2446,6 +2449,8 @@ server <- function(input, output, session) {
     }
   })
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
+  if (RC_ON) rc_server(input, output, rv)   # rec_center.R
+  if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
