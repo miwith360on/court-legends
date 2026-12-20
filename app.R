@@ -1883,6 +1883,7 @@ load_module <- function(f) {
 LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
 DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
+AO_ON <- load_module("and_ones.R") && exists("ao_after")   # And-ones: fouled on a made drive, +1 free throw (and_ones.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
