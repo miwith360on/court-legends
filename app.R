@@ -1885,6 +1885,7 @@ DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop d
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
+SC_ON <- load_module("skills_contests.R") && exists("sc_server")   # Skills contests at the gyms (skills_contests.R)
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
@@ -2191,6 +2192,7 @@ server <- function(input, output, session) {
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
         if (CD_ON) actionButton("cd_open", "Coach lab drills", class = "btn-sig"),
+        if (SC_ON) actionButton("sc_open", "Skills contests", class = "btn-sig"),   # skills_contests.R
         if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
         if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
@@ -2899,6 +2901,7 @@ server <- function(input, output, session) {
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
+  if (SC_ON) sc_server(input, output, rv)   # skills_contests.R
   # Hall of Fame (hall_of_fame.R)
   if (HF_ON) hf_server(input, output, rv)
 
