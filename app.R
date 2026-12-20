@@ -1886,6 +1886,7 @@ OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in 
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
+GP_ON <- load_module("game_plan.R") && exists("gp_server")   # Game plan before tip-off (game_plan.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
@@ -2184,6 +2185,7 @@ server <- function(input, output, session) {
       tagList(
         uiOutput("hub"),
         uiOutput("squad"),
+        if (GP_ON) uiOutput("gp_card"),   # Game plan (game_plan.R)
         if (EV_ON) uiOutput("evo_hub"),
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
@@ -2280,6 +2282,7 @@ server <- function(input, output, session) {
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
+  if (GP_ON) gp_server(input, output, rv)   # game_plan.R
   if (DR_ON) dr_server(input, output, rv)   # daily_rare_item.R
 
   output$dialog <- renderUI({
