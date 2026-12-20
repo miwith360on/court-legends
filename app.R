@@ -1893,6 +1893,7 @@ EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_serve
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
+CT_ON <- load_module("court_types.R") && exists("ct_server")   # Court types: hardwood, blacktop, rainy park (court_types.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
 # it's always daytime, always dry, and the gyms never close, like before.
 lw_call <- function(f, default, ...) {
@@ -2897,6 +2898,7 @@ server <- function(input, output, session) {
 
   # Game Boy battle look (gameboy_battle.R)
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
+  if (CT_ON) ct_server(input, output, rv)   # court types (court_types.R)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
   # Hall of Fame (hall_of_fame.R)
