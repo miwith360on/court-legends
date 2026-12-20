@@ -1888,6 +1888,7 @@ CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
+AG_ON <- load_module("ai_grudges.R") && exists("ag_cpu") && exists("ag_after")   # AI grudges (ai_grudges.R)
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
@@ -2639,6 +2640,7 @@ server <- function(input, output, session) {
     if (is.null(tr) && !is.null(trainer)) rv$cpu <- rt_call("rt_cpu", rv$cpu, rv, rv$cpu, trainer)   # a roaming trainer's creature (roaming_trainers.R)
     rv$cpu <- ds_call("ds_cpu_setup", rv$cpu, rv$cpu, id)   # gym leaders have a specialty
     rv$cpu <- lo_call("lo_cpu", rv$cpu, rv$cpu)               # same 4-move limit as you
+    if (AG_ON) rv$cpu <- tryCatch(ag_cpu(rv$cpu, p, trainer, rival), error = function(e) rv$cpu)   # a trainer with a grudge (ai_grudges.R)
     rv$target   <- tr$target %||% 11
     rv$opponent <- trainer
     rv$opponent_id <- id
@@ -2784,6 +2786,7 @@ server <- function(input, output, session) {
     }
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
+    if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival)), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R
     rv$summary <- c(lg_lines, lines)
     save_game(p)
     p
