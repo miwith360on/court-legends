@@ -2786,7 +2786,7 @@ server <- function(input, output, session) {
     }
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
-    if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival)), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R
+    if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival) || isTRUE(LG_ON && lg_active(rv))), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R
     rv$summary <- c(lg_lines, lines)
     save_game(p)
     p

@@ -17,8 +17,9 @@
 #
 # Same limits as you: a grudge changes what they choose on defense, never their
 # stats or their level. No difficulty settings. Grudges are kept for named
-# trainers in 1v1 games (gyms, roaming trainers, league). Wild creatures and
-# your rival (who already studies your tape) don't keep one.
+# trainers in 1v1 games (Rookie Rae, gym trainers, roaming trainers). Wild
+# creatures, league teams (they get a fresh lineup every game) and your rival
+# (who already studies your tape) don't keep one.
 #
 # How it plugs in: this file wraps resolve_possession() (to count where your
 # points came from) and persona_line() (the call-out) from app.R. start_battle()
