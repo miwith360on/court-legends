@@ -1899,6 +1899,7 @@ lw_call <- function(f, default, ...) {
   if (!isTRUE(get0("LW_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
+NC_ON <- load_module("new_creatures.R") && "Swatodile" %in% names(species)   # New creatures: Swatodile and Chargeback (new_creatures.R), after type_matchups.R and weight_room.R
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
 rt_call <- function(f, default, ...) {
