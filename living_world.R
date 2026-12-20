@@ -9,7 +9,9 @@
 #     Night creatures (Glasshog, Zoomander) only come out at night and
 #     sleep through the day. Day creatures (Blazehoop, Dunkadon,
 #     Swishtail, Rimrattler) sleep at night. Outdoor maps get evenly
-#     darker at night, with no light circle around the player.
+#     darker at night, with no light circle around the player. Buildings,
+#     lit doors, the signpost, names and people are drawn again on top of
+#     the tint so the town stays easy to see on a phone.
 #   - Gym hours: Blacktop Gym and Riverside Gym open at 8 AM and close
 #     at 10 PM, player's local time. The doors stay shut while they're
 #     closed, and anyone still inside won't play until morning.
@@ -158,37 +160,148 @@ lw_sign <- function(x, y, txt, w = 64) {
           x - w / 2, y - 8, w, x, y, txt)
 }
 
+# ---- Night town, made readable ----------------------------------------
+# The night tint darkens the whole map, so a few things are drawn again on
+# top of it: buildings in moonlit colors, lit doors, the signpost, the
+# building and exit names (light text with a dark edge), the people, and
+# you (with a thin light outline, no glow circle).
+lw_mix <- function(col, to, t) {
+  a <- grDevices::col2rgb(col); b <- grDevices::col2rgb(to)
+  m <- round(a * (1 - t) + b * t)
+  grDevices::rgb(m[1], m[2], m[3], maxColorValue = 255)
+}
+LW_MOON <- "#2a3466"   # what night colors are pulled toward
+
+lw_night_buildings <- function(M) {
+  out <- character(0)
+  rect <- function(i, j, col) sprintf('<rect x="%d" y="%d" width="%d" height="%d" fill="%s" pointer-events="none"/>',
+                                      (j - 1) * TS, (i - 1) * TS, TS, TS, col)
+  for (i in seq_len(nrow(M))) for (j in seq_len(ncol(M))) {
+    ch <- M[i, j]
+    if (ch %in% DOORS) {
+      b <- buildings[[names(DOORS)[DOORS == ch][1]]]
+      out <- c(out, rect(i, j, lw_mix(b$wall %||% "#f2e6d0", LW_MOON, 0.42)))
+    } else if (ch %in% names(buildings)) {
+      b <- buildings[[ch]]
+      top <- i == 1 || !(M[i - 1, j] %in% c(ch, b$door))
+      out <- c(out, rect(i, j, lw_mix(if (top) b$roof else (b$wall %||% "#f2e6d0"), LW_MOON, 0.42)))
+      if (!top && isTRUE(b$windows))
+        out <- c(out, sprintf('<rect x="%g" y="%g" width="10" height="8" fill="#ffd98a" pointer-events="none"/>',
+                              (j - 1) * TS + 9, (i - 1) * TS + 8))   # lights on inside
+    }
+  }
+  out
+}
+
+lw_night_text <- function(x, y, txt, size = 12) {
+  sprintf(paste0('<text x="%g" y="%g" text-anchor="middle" dominant-baseline="central" font-size="%g" ',
+                 'font-family="Segoe UI, sans-serif" font-weight="700" fill="#fff7e0" stroke="#14161c" ',
+                 'stroke-width="3" stroke-linejoin="round" paint-order="stroke" pointer-events="none">%s</text>'),
+          x, y, size, txt)
+}
+
+lw_night_person <- function(i, j, jersey, outline = FALSE) {
+  cx <- (j - 0.5) * TS; cy <- (i - 0.5) * TS
+  ln <- if (outline) ' stroke="#fff7e0" stroke-width="1.6"' else ''
+  sprintf(paste0('<g shape-rendering="auto" pointer-events="none"><circle cx="%g" cy="%g" r="6" fill="#7a4f38"%s/>',
+                 '<rect x="%g" y="%g" width="14" height="13" rx="3" fill="%s"%s/></g>'),
+          cx, cy - 6, ln, cx - 7, cy, jersey, ln)
+}
+
+lw_night_top <- function(mp, M, pos, mk, rv) {
+  out <- character(0)
+  x0 <- function(j) (j - 1) * TS
+  y0 <- function(i) (i - 1) * TS
+  # Lit doors
+  for (ch in DOORS) {
+    idx <- which(M == ch, arr.ind = TRUE)
+    for (k in seq_len(nrow(idx))) {
+      i <- idx[k, 1]; j <- idx[k, 2]
+      out <- c(out, sprintf('<rect x="%g" y="%g" width="%g" height="%g" fill="#f2b84b" stroke="#4a2f1d" stroke-width="2" pointer-events="none"/>',
+                            x0(j) + 7, y0(i) + 6, TS - 14, TS - 6))
+    }
+  }
+  # The signpost
+  idx <- which(M == "P", arr.ind = TRUE)
+  for (k in seq_len(nrow(idx))) {
+    i <- idx[k, 1]; j <- idx[k, 2]
+    out <- c(out,
+      sprintf('<rect x="%g" y="%g" width="4" height="12" fill="#a77b4f" pointer-events="none"/>', x0(j) + TS / 2 - 2, y0(i) + TS - 13),
+      sprintf('<rect x="%g" y="%g" width="%g" height="%g" rx="2" fill="#e8c547" stroke="#4a2f1d" stroke-width="2" pointer-events="none"/>',
+              x0(j) + 3, y0(i) + 4, TS - 6, TS - 16),
+      sprintf('<path d="M%g %g H%g M%g %g H%g" stroke="#4a2f1d" stroke-width="1.5" pointer-events="none"/>',
+              x0(j) + 8, y0(i) + 9, x0(j) + TS - 8, x0(j) + 8, y0(i) + 13, x0(j) + TS - 8))
+  }
+  # Building names
+  for (b in names(buildings)) {
+    if (is.null(buildings[[b]]$label)) next
+    idx <- which(M == b | M == (buildings[[b]]$door %||% "~"), arr.ind = TRUE)
+    if (!nrow(idx)) next
+    out <- c(out, lw_night_text((min(idx[, 2]) - 1 + max(idx[, 2])) / 2 * TS, (min(idx[, 1]) + 0.5) * TS,
+                                buildings[[b]]$label))
+  }
+  # Exit names (Route 1 and so on)
+  for (s in names(mp$signs)) {
+    idx <- which(M == s, arr.ind = TRUE)
+    if (!nrow(idx)) next
+    out <- c(out, lw_night_text((min(idx[, 2]) - 1 + max(idx[, 2])) / 2 * TS, (idx[1, 1] - 0.5) * TS,
+                                mp$signs[[s]], 11))
+  }
+  # People on the map, then the roaming crew (roaming_trainers.R draws them)
+  for (ch in PERSON_CHARS) {
+    idx <- which(M == ch, arr.ind = TRUE)
+    if (!nrow(idx)) next
+    jersey <- if (ch == "N") "#7f77dd" else if (ch %in% names(TRAINERS)) TRAINERS[[ch]]$jersey else NPCS[[ch]]$jersey
+    out <- c(out, lw_night_person(idx[1, 1], idx[1, 2], jersey))
+  }
+  if (exists("rt_map_svg", mode = "function")) {
+    crew <- tryCatch(rt_map_svg("</svg>", mk, rv), error = function(e) "</svg>")
+    out <- c(out, sub("</svg>$", "", crew))
+  }
+  # You: bright red jersey with a thin light outline, last so you're on top
+  c(out, lw_night_person(pos[1], pos[2], "#ff4d4a", outline = TRUE))
+}
+
 lw_map_svg <- function(svg, mk, pos, rv) {
   if (!is.null(shiny::getDefaultReactiveDomain())) shiny::invalidateLater(60000)   # day turns to night while you stand there
   mp <- MAPS[[mk]]; M <- mp$m
   W <- ncol(M) * TS; H <- nrow(M) * TS
-  extra <- character(0)
+  extra <- character(0); signs <- character(0)   # signs go on top of everything
   outdoors <- mk %in% LW_OUTDOORS
   night <- lw_is_night(rv); rain <- lw_raining(rv); open <- lw_gyms_open(rv)
 
   if (outdoors && night) {
-    # Real night: a blue multiply tint (darkens every color, no gray wash)
-    # plus a thin navy layer. No light follows the player.
+    # Night: a softer blue multiply tint plus a light navy layer, so it
+    # still feels like night but the map stays readable on a phone.
+    # No light follows the player.
     extra <- c(extra,
-      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#3a4c9a" style="mix-blend-mode:multiply" pointer-events="none"/>', W, H),
-      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#040a24" opacity="0.30" pointer-events="none"/>', W, H))
+      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#6f80c8" style="mix-blend-mode:multiply" pointer-events="none"/>', W, H),
+      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#040a24" opacity="0.15" pointer-events="none"/>', W, H),
+      lw_night_buildings(M))   # buildings drawn again on top, moonlit
   }
   if (outdoors && rain) {
     extra <- c(extra,
-      '<defs><pattern id="lwrain" width="22" height="30" patternUnits="userSpaceOnUse">',
-      '<path d="M14 0 L10 11" stroke="#d6eaff" stroke-width="1.2" opacity="0.5"/>',
-      '<animateTransform attributeName="patternTransform" type="translate" from="0 0" to="-4 30" dur="0.6s" repeatCount="indefinite"/>',
+      # Thin, light streaks, spaced out so they don't bury the map
+      '<defs><pattern id="lwrain" width="30" height="42" patternUnits="userSpaceOnUse">',
+      '<path d="M18 0 L15 9" stroke="#d6eaff" stroke-width="0.8" opacity="0.4"/>',
+      '<animateTransform attributeName="patternTransform" type="translate" from="0 0" to="-3 42" dur="0.7s" repeatCount="indefinite"/>',
       '</pattern></defs>',
-      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#5a6b80" opacity="0.18" pointer-events="none"/>', W, H),
+      sprintf('<rect x="0" y="0" width="%d" height="%d" fill="#5a6b80" opacity="0.08" pointer-events="none"/>', W, H),
       sprintf('<rect x="0" y="0" width="%d" height="%d" fill="url(#lwrain)" shape-rendering="auto" pointer-events="none"/>', W, H))
     for (ct in mp$courts) {
       if (is.null(ct$chars)) next
       idx <- which(matrix(M %in% ct$chars, nrow = nrow(M)), arr.ind = TRUE)
       if (!nrow(idx)) next
-      extra <- c(extra, lw_sign((min(idx[, 2]) - 1 + max(idx[, 2])) / 2 * TS,
+      signs <- c(signs, lw_sign((min(idx[, 2]) - 1 + max(idx[, 2])) / 2 * TS,
                                 (min(idx[, 1]) - 1 + max(idx[, 1])) / 2 * TS, "CLOSED: RAIN", 84))
     }
   }
+  if (outdoors && night) {
+    # Readable top layer, drawn over the tint and the rain: lit doors,
+    # the signpost, name labels, the people and you.
+    extra <- c(extra, lw_night_top(mp, M, pos, mk, rv))
+  }
+  extra <- c(extra, signs)
   if (outdoors && !open) {
     for (mk2 in names(mp$exits)) {
       ex <- mp$exits[[mk2]]
