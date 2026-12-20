@@ -1891,6 +1891,7 @@ LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
+SB_ON <- load_module("scout_book.R") && exists("sb_server")   # Scout Book (scout_book.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
@@ -2187,6 +2188,7 @@ server <- function(input, output, session) {
         if (EV_ON) uiOutput("evo_hub"),
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
+        if (SB_ON) uiOutput("sb_card"),   # Scout Book (scout_book.R)
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
@@ -2281,6 +2283,7 @@ server <- function(input, output, session) {
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
   if (DR_ON) dr_server(input, output, rv)   # daily_rare_item.R
+  if (SB_ON) sb_server(input, output, rv)   # scout_book.R
 
   output$dialog <- renderUI({
     if (!nzchar(rv$dialog)) return(div(class = "dialog", style = "color:#9aa4b2", "..."))
