@@ -1890,6 +1890,7 @@ DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_s
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
+TA_ON <- load_module("trophies.R") && exists("ta_server")   # Trophies and achievements (trophies.R)
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
@@ -2186,6 +2187,7 @@ server <- function(input, output, session) {
         uiOutput("squad"),
         if (EV_ON) uiOutput("evo_hub"),
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
+        if (TA_ON) uiOutput("ta_card"),   # trophy case (trophies.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
         actionButton("find", "Quick battle"),
         stats_button(),
@@ -2279,6 +2281,7 @@ server <- function(input, output, session) {
     HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
+  if (TA_ON) ta_server(input, output, rv)   # trophies.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
   if (DR_ON) dr_server(input, output, rv)   # daily_rare_item.R
 
