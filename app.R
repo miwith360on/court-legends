@@ -1905,6 +1905,7 @@ rt_call <- function(f, default, ...) {
   if (!isTRUE(get0("RT_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
+LQ_ON <- load_module("legend_quest.R") && exists("lq_server")   # Legendary creature quest (legend_quest.R), after living_world.R
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
@@ -2660,6 +2661,7 @@ server <- function(input, output, session) {
     rv$stage <- "battle"
   }
   observeEvent(input$find, start_battle())
+  if (LQ_ON) lq_server(input, output, rv, start_battle)   # the legend at midnight (legend_quest.R)
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
 
