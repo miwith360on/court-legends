@@ -1881,6 +1881,7 @@ load_module <- function(f) {
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
 LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
+DN_ON <- LG_ON && load_module("draft_night.R") && exists("dn_server")   # Draft night each league season (draft_night.R), after league.R
 DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
@@ -2662,6 +2663,7 @@ server <- function(input, output, session) {
   observeEvent(input$find, start_battle())
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
+  if (DN_ON) dn_server(input, output, rv)   # draft night (draft_night.R)
 
   output$boss_banner <- renderUI({
     if (rv$stage == "battle" && LG_ON && lg_active(rv)) return(lg_banner(rv))   # league.R
