@@ -1900,6 +1900,7 @@ lw_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
+PC_ON <- load_module("pickup_crews.R") && exists("pc_server")   # Wild 2v2 pickup crews (pickup_crews.R), after living_world.R
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
 rt_call <- function(f, default, ...) {
   if (!isTRUE(get0("RT_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
@@ -2933,6 +2934,8 @@ server <- function(input, output, session) {
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "duo"
   }
+
+  if (PC_ON) pc_server(input, output, rv, start_duo)   # pickup crews on the map (pickup_crews.R)
 
   output$duo_banner <- renderUI({
     div(class = "boss", style = "color:#9d97ea",
