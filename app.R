@@ -1881,35 +1881,51 @@ load_module <- function(f) {
            error = function(e) { message("Skipped ", f, ": ", conditionMessage(e)); FALSE })
 }
 LG_ON <- load_module("league.R") && exists("lg_server")   # League season and playoffs (league.R)
+DN_ON <- LG_ON && load_module("draft_night.R") && exists("dn_server")   # Draft night each league season (draft_night.R), after league.R
 DR_ON <- load_module("daily_rare_item.R") && exists("dr_server")   # Gear shop daily rare item (daily_rare_item.R)   # before on_fire.R, so a headband-saved three counts toward On Fire
 OF_ON <- load_module("on_fire.R") && exists("of_need")   # On fire: 3 threes in a row, ball again (on_fire.R)
+AO_ON <- load_module("and_ones.R") && exists("ao_after")   # And-ones: fouled on a made drive, +1 free throw (and_ones.R)
 CC_ON <- load_module("character_creation.R") && exists("cc_ui") && exists("cc_server")
+CO_ON <- load_module("combo_plays.R") && exists("co_server")   # 2v2 combo plays (combo_plays.R)
 CD_ON <- load_module("coach_drills.R") && exists("cd_ui") && exists("cd_server")
+SC_ON <- load_module("skills_contests.R") && exists("sc_server")   # Skills contests at the gyms (skills_contests.R)
 TM_ON <- load_module("type_matchups.R") && exists("tm_type")   # Type matchups (type_matchups.R)
+GP_ON <- load_module("game_plan.R") && exists("gp_server")   # Game plan before tip-off (game_plan.R)
 DS_ON <- load_module("defense_specialists.R") && exists("ds_ui") && exists("ds_server")
 LO_ON <- load_module("loadouts.R") && exists("lo_ui") && exists("lo_server")
+AG_ON <- load_module("ai_grudges.R") && exists("ag_cpu") && exists("ag_after")   # AI grudges (ai_grudges.R)
 GB_ON <- load_module("gameboy_battle.R") && exists("gb_screen_1v1") && exists("gb_server")
 EV_ON <- load_module("evolutions.R") && exists("evo_apply") && exists("evo_server")
+TA_ON <- load_module("trophies.R") && exists("ta_server")   # Trophies and achievements (trophies.R)
 HF_ON <- load_module("hall_of_fame.R") && exists("hf_server")   # Hall of Fame (hall_of_fame.R)
+SB_ON <- load_module("scout_book.R") && exists("sb_server")   # Scout Book (scout_book.R)
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
+HM_ON <- load_module("mixtape.R") && exists("hm_server")   # Highlight mixtape (mixtape.R)
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
+CT_ON <- load_module("court_types.R") && exists("ct_server")   # Court types: hardwood, blacktop, rainy park (court_types.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
 # it's always daytime, always dry, and the gyms never close, like before.
 lw_call <- function(f, default, ...) {
   if (!isTRUE(get0("LW_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
+NC_ON <- load_module("new_creatures.R") && "Swatodile" %in% names(species)   # New creatures: Swatodile and Chargeback (new_creatures.R), after type_matchups.R and weight_room.R
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
+PC_ON <- load_module("pickup_crews.R") && exists("pc_server")   # Wild 2v2 pickup crews (pickup_crews.R), after living_world.R
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
 rt_call <- function(f, default, ...) {
   if (!isTRUE(get0("RT_ON", ifnotfound = FALSE)) || !exists(f, mode = "function")) return(default)
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
+LQ_ON <- load_module("legend_quest.R") && exists("lq_server")   # Legendary creature quest (legend_quest.R), after living_world.R
 # Call a character_creation.R helper if it loaded. Any error just skips it.
 cc_hook <- function(f, ...) {
   if (!CC_ON || !exists(f, mode = "function")) return(character(0))
   tryCatch(as.character(get(f, mode = "function")(...)), error = function(e) character(0))
 }
+# Indoor gyms, open in the rain (after living_world.R and league.R)
+RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
+HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2184,13 +2200,18 @@ server <- function(input, output, session) {
       tagList(
         uiOutput("hub"),
         uiOutput("squad"),
+        if (GP_ON) uiOutput("gp_card"),   # Game plan (game_plan.R)
         if (EV_ON) uiOutput("evo_hub"),
+        if (HM_ON) uiOutput("hm_card"),   # highlight mixtape (mixtape.R)
         if (RT_ON) uiOutput("rt_card"),   # roaming trainers and world news (roaming_trainers.R)
+        if (TA_ON) uiOutput("ta_card"),   # trophy case (trophies.R)
         if (HF_ON) uiOutput("hf_card"),   # Hall of Fame banners (hall_of_fame.R)
+        if (SB_ON) uiOutput("sb_card"),   # Scout Book (scout_book.R)
         actionButton("find", "Quick battle"),
         stats_button(),
         if (CC_ON && cc_squad_has_room(isolate(rv$player))) actionButton("cc_open", "Create a creature", class = "btn-sig"),
         if (CD_ON) actionButton("cd_open", "Coach lab drills", class = "btn-sig"),
+        if (SC_ON) actionButton("sc_open", "Skills contests", class = "btn-sig"),   # skills_contests.R
         if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
         if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
@@ -2279,8 +2300,11 @@ server <- function(input, output, session) {
     HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
+  if (TA_ON) ta_server(input, output, rv)   # trophies.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
+  if (GP_ON) gp_server(input, output, rv)   # game_plan.R
   if (DR_ON) dr_server(input, output, rv)   # daily_rare_item.R
+  if (SB_ON) sb_server(input, output, rv)   # scout_book.R
 
   output$dialog <- renderUI({
     if (!nzchar(rv$dialog)) return(div(class = "dialog", style = "color:#9aa4b2", "..."))
@@ -2446,6 +2470,8 @@ server <- function(input, output, session) {
     }
   })
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
+  if (RC_ON) rc_server(input, output, rv)   # rec_center.R
+  if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
@@ -2454,7 +2480,7 @@ server <- function(input, output, session) {
     tagList(
       div(class = "coins", sprintf("%d coins", p$coins)),
       div(class = "stats", "Win battles to earn coins: wild 20, trainers 50, gym leaders 200."),
-      lapply(names(SHOP), function(k) {
+      lapply(setdiff(names(SHOP), if (DR_ON) "drink"), function(k) {   # Gatorade is in Quick buy when daily_rare_item.R is on
         it <- SHOP[[k]]
         owned <- k %in% p$gear
         btn <- if (owned) {
@@ -2639,6 +2665,7 @@ server <- function(input, output, session) {
     if (is.null(tr) && !is.null(trainer)) rv$cpu <- rt_call("rt_cpu", rv$cpu, rv, rv$cpu, trainer)   # a roaming trainer's creature (roaming_trainers.R)
     rv$cpu <- ds_call("ds_cpu_setup", rv$cpu, rv$cpu, id)   # gym leaders have a specialty
     rv$cpu <- lo_call("lo_cpu", rv$cpu, rv$cpu)               # same 4-move limit as you
+    if (AG_ON) rv$cpu <- tryCatch(ag_cpu(rv$cpu, p, trainer, rival), error = function(e) rv$cpu)   # a trainer with a grudge (ai_grudges.R)
     rv$target   <- tr$target %||% 11
     rv$opponent <- trainer
     rv$opponent_id <- id
@@ -2660,8 +2687,10 @@ server <- function(input, output, session) {
     rv$stage <- "battle"
   }
   observeEvent(input$find, start_battle())
+  if (LQ_ON) lq_server(input, output, rv, start_battle)   # the legend at midnight (legend_quest.R)
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
+  if (DN_ON) dn_server(input, output, rv)   # draft night (draft_night.R)
 
   output$boss_banner <- renderUI({
     if (rv$stage == "battle" && LG_ON && lg_active(rv)) return(lg_banner(rv))   # league.R
@@ -2784,6 +2813,7 @@ server <- function(input, output, session) {
     }
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
+    if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival) || isTRUE(LG_ON && lg_active(rv))), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R
     rv$summary <- c(lg_lines, lines)
     save_game(p)
     p
@@ -2897,10 +2927,13 @@ server <- function(input, output, session) {
 
   # Game Boy battle look (gameboy_battle.R)
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
+  if (CT_ON) ct_server(input, output, rv)   # court types (court_types.R)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
+  if (SC_ON) sc_server(input, output, rv)   # skills_contests.R
   # Hall of Fame (hall_of_fame.R)
   if (HF_ON) hf_server(input, output, rv)
+  if (HM_ON) hm_server(input, output, rv)   # mixtape.R
 
   start_duo <- function(trainer = NULL, id = NULL) {
     p <- rv$player
@@ -2933,6 +2966,8 @@ server <- function(input, output, session) {
     rv$read_off <- list(); rv$read_def <- list()
     rv$stage <- "duo"
   }
+
+  if (PC_ON) pc_server(input, output, rv, start_duo)   # pickup crews on the map (pickup_crews.R)
 
   output$duo_banner <- renderUI({
     div(class = "boss", style = "color:#9d97ea",
@@ -2989,6 +3024,7 @@ server <- function(input, output, session) {
             if (!rv$duo_assist) act_btn("pass", sprintf("Pass to %s (+8%% on their shot)", tm[[other]]$name), "btn btn-quiet"),
             if (rv$duo_sel == 2) act_btn("auto", sprintf("\U0001F916 Let %s make the call", sh$name), "btn btn-quiet"),
             act_btn("mv:Rest", "Rest (+30 stamina)"),
+            if (CO_ON) co_buttons(rv),   # combo plays (combo_plays.R)
             if ((tm[[1]]$drinks %||% 0) > 0) act_btn("drink", sprintf("Gatorade for %s (+40)", sh$name), "btn btn-drink"))
       )
     } else {
@@ -3051,6 +3087,8 @@ server <- function(input, output, session) {
     rv$duo_cpu_shooter <- cpu_shooter(rv$cpus)
     rv$duo_assist <- FALSE
   }
+
+  if (CO_ON) co_server(input, output, rv, team_pts, DUO_TARGET, duo_check_end, to_defense)   # combo_plays.R
 
   observeEvent(input$duo_act, {
     if (rv$stage != "duo" || !is.null(rv$winner)) return()

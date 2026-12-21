@@ -244,7 +244,7 @@ evo_hub_ui <- function(p) {
             else if (isTRUE(cr$custom)) sprintf("%s form at Lv %d", if (s == 0) "evolved" else "final", lv)
             else sprintf("evolves into %s at Lv %d", evo_form_name(evo_kind(cr), s + 1), lv)
     div(class = "evo-row",
-        span(strong(cr$name), evo_badge(cr), span(class = "evo-what", paste0(" ", what))),
+        span(strong(cr$name), if (length(crs) > 1) span(class = "evo-what", if (k == 1) " (active)" else " (bench)"), evo_badge(cr), span(class = "evo-what", paste0(" ", what))),
         if (evo_ready(cr))
           tags$button(type = "button", class = "btn btn-sig evo-go",
                       onclick = sprintf("Shiny.setInputValue('evo_go', %d, {priority: 'event'})", i),
