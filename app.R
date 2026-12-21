@@ -62,8 +62,30 @@ upgrade_save <- function(p) {
   p$beaten <- p$beaten %||% character(0)
   p$bench  <- p$bench  %||% list()
   if (is.null(p$moves_used)) p$moves_used <- list(Jumper = 0, Three = 0, Drive = 0)
+  # Future-proofing: a creature whose species file isn't loaded (say a module
+  # was removed) waits in p$parked instead of breaking the save. It comes back
+  # to the bench as soon as its species is loaded again.
+  known <- function(cr) is.list(cr) && kind_of(cr) %in% names(species)
+  p$parked <- p$parked %||% list()
+  if (length(p$bench)) {
+    ok <- vapply(p$bench, known, logical(1))
+    p$parked <- c(p$parked, p$bench[!ok]); p$bench <- p$bench[ok]
+  }
+  if (!known(p) && length(p$bench)) {          # the active one is unknown: swap in a known one
+    p <- swap_active(p, 1)                      # the old active lands in bench slot 1
+    p$parked <- c(p$parked, p$bench[1]); p$bench <- p$bench[-1]
+  }
+  if (length(p$parked)) {
+    back <- vapply(p$parked, known, logical(1))
+    room <- max(0, 5 - length(p$bench))
+    take <- which(back)[seq_len(min(room, sum(back)))]
+    if (length(take)) { p$bench <- c(p$bench, p$parked[take]); p$parked <- p$parked[-take] }
+  }
+  if (!known(p)) return(NULL)
+  p$save_version <- SAVE_VERSION
   p
 }
+SAVE_VERSION <- 2   # 2 = v1.18 saves (parked creatures, version stamp)
 
 # ---- Squad -----------------------------------------------------
 # The active creature carries the coach's stuff (coins, gear, badges...).
@@ -658,6 +680,7 @@ cur_slot <- function() {
 save_game <- function(p, slot = cur_slot()) {
   if (is.null(p)) return(invisible())
   p$saved_at <- as.numeric(Sys.time())
+  p$save_version <- SAVE_VERSION
   session <- shiny::getDefaultReactiveDomain()
   if (!is.null(session) && is.function(session$userData$where)) p$where <- session$userData$where()
   if (!IS_HOSTED) try(saveRDS(p, slot_file(slot)), silent = TRUE)
@@ -686,7 +709,7 @@ safe_save <- function(x) {
     if (is.list(v)) return(all(vapply(v, ok, logical(1))))
     is.null(v) || is.numeric(v) || is.character(v) || is.logical(v)
   }
-  is.list(x) && ok(x) && is.character(x$name) && kind_of(x) %in% names(species) && is.numeric(x$level)
+  is.list(x) && ok(x) && is.character(x$name) && is.character(kind_of(x)) && is.numeric(x$level)
 }
 decode_save_json <- function(js) {
   p <- tryCatch(jsonlite::unserializeJSON(js), error = function(e) NULL)
@@ -1395,9 +1418,17 @@ Shiny.addCustomMessageHandler('cl_sync', function(code) {
 });
 function clCopy(id) {
   var el = document.getElementById(id); if (!el) return;
-  el.select();
-  try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); }
-  var b = document.getElementById(id + '_btn'); if (b) b.innerText = 'Copied!';
+  var b = document.getElementById(id + '_btn');
+  var done = function(ok) { if (b) b.innerText = ok ? 'Copied!' : 'Tap the code, Select All, Copy'; };
+  var fallback = function() {          // iPhone: readonly boxes can't be selected, so unlock it for a moment
+    var ro = el.hasAttribute('readonly'); el.removeAttribute('readonly');
+    el.focus(); el.select(); el.setSelectionRange(0, el.value.length);
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    if (ro) el.setAttribute('readonly', ''); el.blur(); done(ok);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(el.value).then(function() { done(true); }, fallback);
+  } else { fallback(); }
 }
 var clHold = null;
 function clSend(k) { Shiny.setInputValue('key', k, {priority: 'event'}); }
@@ -1430,7 +1461,7 @@ ui <- fluidPage(
 # ============================================================
 # ---- Credits screen -------------------------------------------
 # ============================================================
-CL_VERSION <- "1.16"
+CL_VERSION <- "1.18"
 CREDITS <- list(
   list(head = "Created by",
        lines = c("Qumonie \"Q\" Knox",
