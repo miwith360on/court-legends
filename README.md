@@ -45,7 +45,7 @@ Everybody. It's easy to pick up and goes as deep as you want. A kid can just wal
 
 ## Features
 
-- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2 and Riverside, with tall grass for wild battles.
+- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2, Riverside and Route 3 (the lakeside boardwalk), with tall grass for wild battles.
 - **Turn-based basketball:** Jumper, Three, Drive and signature moves on offense; Contest, Block and Steal on defense. Rebounds and stamina matter every trip.
 - **On Fire:** hit 3 threes in a row and you get the ball again. The CPU plays by the same rule.
 - **Type matchups:** six types on a wheel (Fire > Ice > Water > Earth > Volt > Wind > Fire). Shots against a type you beat are 6% more likely to go in.
@@ -78,6 +78,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | File | What it does |
 |---|---|
 | [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain can close outdoor courts, and maps and battles go dark at night. |
+| [`route3.R`](route3.R) | Route 3, the lakeside boardwalk south of Riverside: a training gym, the windy pier court, the Boardwalk Crew, Toll Bridge Tess and Bait Shop Bea's dock stand. |
 | [`roaming_trainers.R`](roaming_trainers.R) | Trainers move between towns and routes, challenge you and play each other. The Coach Center news board catches you up. |
 | [`gameboy_battle.R`](gameboy_battle.R) | The handheld-style 1v1 and 2v2 battle screens, with pixel sprites, stamina bars and a night palette. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |

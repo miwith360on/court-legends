@@ -1957,6 +1957,7 @@ cc_hook <- function(f, ...) {
 # Indoor gyms, open in the rain (after living_world.R and league.R)
 RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
 HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
+R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the lakeside boardwalk (route3.R), after living_world.R and roaming_trainers.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2503,6 +2504,7 @@ server <- function(input, output, session) {
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
   if (RC_ON) rc_server(input, output, rv)   # rec_center.R
   if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
+  if (R3_ON) r3_server(input, output, rv)   # route3.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
