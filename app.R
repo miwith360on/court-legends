@@ -1959,6 +1959,8 @@ RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Tow
 HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
 R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the lakeside boardwalk (route3.R), after living_world.R and roaming_trainers.R
 R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the road to Champions City (route4.R), after route3.R
+AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
+CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2723,6 +2725,7 @@ server <- function(input, output, session) {
   }
   observeEvent(input$find, start_battle())
   if (LQ_ON) lq_server(input, output, rv, start_battle)   # the legend at midnight (legend_quest.R)
+  if (CH_ON) ch_server(input, output, rv, start_battle)   # the Champions Gauntlet (champions_city.R)
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
   if (DN_ON) dn_server(input, output, rv)   # draft night (draft_night.R)
