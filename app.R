@@ -1961,6 +1961,7 @@ R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the
 R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the road to Champions City (route4.R), after route3.R
 AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
 CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
+WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2509,6 +2510,7 @@ server <- function(input, output, session) {
   if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
   if (R3_ON) r3_server(input, output, rv)   # route3.R
   if (R4_ON) r4_server(input, output, rv)   # route4.R
+  if (WH_ON) wh_server(input, output, rv)   # warehouse.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
