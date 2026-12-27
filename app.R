@@ -1941,6 +1941,7 @@ lw_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 NC_ON <- load_module("new_creatures.R") && "Swatodile" %in% names(species)   # New creatures: Swatodile and Chargeback (new_creatures.R), after type_matchups.R and weight_room.R
+CS_ON <- load_module("creature_sprites.R") && exists("CS_SPRITES")   # Pixel art for the 7 new creatures (creature_sprites.R), after gameboy_battle.R and new_creatures.R
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
 PC_ON <- load_module("pickup_crews.R") && exists("pc_server")   # Wild 2v2 pickup crews (pickup_crews.R), after living_world.R
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
