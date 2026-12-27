@@ -84,7 +84,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`warehouse.R`](warehouse.R) | The Warehouse on Route 4: a dim indoor gym where every steal try is easier, for both sides. Pickpocket Pia, Forklift Frank and Night Shift Nyla run it. Concrete floor, gym hours. Needs route4.R. |
 | [`roaming_trainers.R`](roaming_trainers.R) | Trainers move between towns and routes, challenge you and play each other. The Coach Center news board catches you up. |
 | [`gameboy_battle.R`](gameboy_battle.R) | The handheld-style 1v1 and 2v2 battle screens, with pixel sprites, stamina bars and a night palette. |
-| [`creature_sprites.R`](creature_sprites.R) | Game Boy pixel art for the seven new creatures: Swatodile's croc jaws, Chargeback's rhino horn, Roodunk's ears and pouch, Slidewing's flippers, Twisterhoop's wind tail, Nightswipe's fox ears and tail, and Box Out sitting in its cardboard box. Needs new_creatures.R. |
+| [`creature_sprites.R`](creature_sprites.R) | Game Boy pixel art for the seven new creatures: Swatodile's croc scutes and tail, Chargeback's rhino horn, Roodunk's ears and pouch, Slidewing's flippers, Twisterhoop's wind tail, Nightswipe's fox ears and tail, and Box Out sitting in its cardboard box. Needs new_creatures.R. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
 | [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
 | [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |
