@@ -1941,6 +1941,7 @@ lw_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 NC_ON <- load_module("new_creatures.R") && "Swatodile" %in% names(species)   # New creatures: Swatodile and Chargeback (new_creatures.R), after type_matchups.R and weight_room.R
+CS_ON <- load_module("creature_sprites.R") && exists("CS_SPRITES")   # Pixel art for the 7 new creatures (creature_sprites.R), after gameboy_battle.R and new_creatures.R
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
 PC_ON <- load_module("pickup_crews.R") && exists("pc_server")   # Wild 2v2 pickup crews (pickup_crews.R), after living_world.R
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
@@ -1957,6 +1958,11 @@ cc_hook <- function(f, ...) {
 # Indoor gyms, open in the rain (after living_world.R and league.R)
 RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
 HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
+R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the lakeside boardwalk (route3.R), after living_world.R and roaming_trainers.R
+R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the road to Champions City (route4.R), after route3.R
+AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
+CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
+WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2503,6 +2509,9 @@ server <- function(input, output, session) {
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
   if (RC_ON) rc_server(input, output, rv)   # rec_center.R
   if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
+  if (R3_ON) r3_server(input, output, rv)   # route3.R
+  if (R4_ON) r4_server(input, output, rv)   # route4.R
+  if (WH_ON) wh_server(input, output, rv)   # warehouse.R
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
@@ -2719,6 +2728,7 @@ server <- function(input, output, session) {
   }
   observeEvent(input$find, start_battle())
   if (LQ_ON) lq_server(input, output, rv, start_battle)   # the legend at midnight (legend_quest.R)
+  if (CH_ON) ch_server(input, output, rv, start_battle)   # the Champions Gauntlet (champions_city.R)
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
   if (DN_ON) dn_server(input, output, rv)   # draft night (draft_night.R)
