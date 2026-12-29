@@ -86,6 +86,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`gameboy_battle.R`](gameboy_battle.R) | The handheld-style 1v1 and 2v2 battle screens, with pixel sprites, stamina bars and a night palette. |
 | [`creature_sprites.R`](creature_sprites.R) | Game Boy pixel art for the seven new creatures: Swatodile's croc scutes and tail, Chargeback's rhino horn, Roodunk's ears and pouch, Slidewing's flippers, Twisterhoop's wind tail, Nightswipe's fox ears and tail, and Box Out sitting in its cardboard box. Needs new_creatures.R. |
 | [`creature_evolutions.R`](creature_evolutions.R) | A bigger look for every evolved form of the seven new creatures (Lv 10 and Lv 25): a bigger ball and a bigger giveaway, like a longer horn, taller ears, a slatted crate and then a vault. Needs evolutions.R, new_creatures.R and creature_sprites.R. |
+| [`horse.R`](horse.R) | HORSE challenges: Swish Sam and Range Rita (once beaten), Gym Leader Splash (once you have the Shooting Badge) and the roaming Wanderin' Wren ask for HORSE. Call a trick shot (bank shot, no-look, behind the backboard, corner three, reverse layup); make it and they must match it or take a letter. Same odds and rules for the CPU. Win for a free rare item, one per trainer per day. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
 | [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
 | [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |

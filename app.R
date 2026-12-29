@@ -1964,6 +1964,7 @@ R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the
 AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
 CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
 WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
+HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2350,7 +2351,8 @@ server <- function(input, output, session) {
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
                     duo = "Run the 2v2", duo_rematch = "Run it back",
-                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", roam = "Let's run it", drills = "Run drills", "Yes")
+                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", roam = "Let's run it", drills = "Run drills",
+                  horse = "Let's play HORSE", "Yes")   # horse: horse.R
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
     div(class = "dialog", rv$dialog, btns)
@@ -2371,6 +2373,7 @@ server <- function(input, output, session) {
     shut <- lw_call("lw_trainer_closed", NULL, rv, t)   # gym closed for the night (living_world.R)
     if (!is.null(shut)) { say(shut); return() }
     if (is_beaten(t)) {
+      if (HS_ON && hs_offer(rv, t, say)) return()   # some beaten trainers ask for HORSE (horse.R)
       say(if (isTRUE(tr$leader)) tr$after else sprintf("%s: %s", tr$name, tr$win))
     } else if (!is.null(tr$requires) && !all(tr$requires %in% rv$player$beaten)) {
       say(tr$not_ready)
@@ -2513,6 +2516,7 @@ server <- function(input, output, session) {
   if (R3_ON) r3_server(input, output, rv)   # route3.R
   if (R4_ON) r4_server(input, output, rv)   # route4.R
   if (WH_ON) wh_server(input, output, rv)   # warehouse.R
+  if (HS_ON) hs_server(input, output, rv)   # HORSE challenges (horse.R)
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
