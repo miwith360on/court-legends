@@ -92,7 +92,8 @@ SAVE_VERSION <- 2   # 2 = v1.18 saves (parked creatures, version stamp)
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
 COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
                   "cd_seen",   # cd_seen: games already turned into coach lab drills (coach_drills.R)
-                  "world")     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
+                  "world",     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
+                  "weather")   # weather: where the player wants real weather from (live_weather.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -1933,6 +1934,7 @@ SB_ON <- load_module("scout_book.R") && exists("sb_server")   # Scout Book (scou
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 HM_ON <- load_module("mixtape.R") && exists("hm_server")   # Highlight mixtape (mixtape.R)
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
+LV_ON <- LW_ON && load_module("live_weather.R") && exists("lv_server")   # Live weather: the real sky where the player is (live_weather.R), after living_world.R
 CT_ON <- load_module("court_types.R") && exists("ct_server")   # Court types: hardwood, blacktop, rainy park (court_types.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
 # it's always daytime, always dry, and the gyms never close, like before.
@@ -1958,7 +1960,7 @@ cc_hook <- function(f, ...) {
 }
 # Indoor gyms, open in the rain (after living_world.R and league.R)
 RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
-HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
+HSG_ON <- load_module("high_school_gym.R") && exists("hsg_server")  # Riverside high school gym (high_school_gym.R)
 R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the lakeside boardwalk (route3.R), after living_world.R and roaming_trainers.R
 R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the road to Champions City (route4.R), after route3.R
 AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
@@ -2339,6 +2341,7 @@ server <- function(input, output, session) {
     HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
+  if (LV_ON) lv_server(input, output, rv, session)   # live_weather.R
   if (TA_ON) ta_server(input, output, rv)   # trophies.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
   if (GP_ON) gp_server(input, output, rv)   # game_plan.R
@@ -2512,7 +2515,7 @@ server <- function(input, output, session) {
   })
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
   if (RC_ON) rc_server(input, output, rv)   # rec_center.R
-  if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
+  if (HSG_ON) hsg_server(input, output, rv)   # high_school_gym.R
   if (R3_ON) r3_server(input, output, rv)   # route3.R
   if (R4_ON) r4_server(input, output, rv)   # route4.R
   if (WH_ON) wh_server(input, output, rv)   # warehouse.R

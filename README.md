@@ -77,7 +77,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 
 | File | What it does |
 |---|---|
-| [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain can close outdoor courts, and maps and battles go dark at night. |
+| [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain or snow can close outdoor courts (the real sky with `live_weather.R`), and maps and battles go dark at night. |
 | [`route3.R`](route3.R) | Route 3, the lakeside boardwalk south of Riverside: a training gym, the windy pier court, the Boardwalk Crew, Toll Bridge Tess and Bait Shop Bea's dock stand. |
 | [`route4.R`](route4.R) | Route 4, the road to Champions City: the checkpoint gate (both badges), wild creatures Lv 20 to 30 and three veteran trainers. Needs route3.R. |
 | [`champions_city.R`](champions_city.R) | Champions City: Summit Arena (Gym Leader Roar, the Lockdown Badge and the loudest crowd), the Champions Gauntlet (four games back to back, ending with Champion Echo), the credits for a new Champion, and the city's own Coach Center and Gear shop. Needs route4.R. Echo uses ai_rival.R's brain when it's there. |
@@ -87,6 +87,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`creature_sprites.R`](creature_sprites.R) | Game Boy pixel art for the seven new creatures: Swatodile's croc scutes and tail, Chargeback's rhino horn, Roodunk's ears and pouch, Slidewing's flippers, Twisterhoop's wind tail, Nightswipe's fox ears and tail, and Box Out sitting in its cardboard box. Needs new_creatures.R. |
 | [`creature_evolutions.R`](creature_evolutions.R) | A bigger look for every evolved form of the seven new creatures (Lv 10 and Lv 25): a bigger ball and a bigger giveaway, like a longer horn, taller ears, a slatted crate and then a vault. Needs evolutions.R, new_creatures.R and creature_sprites.R. |
 | [`horse.R`](horse.R) | HORSE challenges: Swish Sam and Range Rita (once beaten), Gym Leader Splash (once you have the Shooting Badge) and the roaming Wanderin' Wren ask for HORSE. Call a trick shot (bank shot, no-look, behind the backboard, corner three, reverse layup); make it and they must match it or take a letter. Same odds and rules for the CPU. Win for a free rare item, one per trainer per day. |
+| [`live_weather.R`](live_weather.R) | Live weather: the real sky where the player is. The game asks once for the player's location (or a city or ZIP code) and keeps the choice in the save; Change on the weather bar asks again. OpenWeather first (key in the `OPENWEATHER_API_KEY` environment variable, set in a `.Renviron` next to app.R that never goes to GitHub), Open-Meteo if there's no key or it fails, dry if both fail. Real rain closes the outdoor courts; real snow turns the outdoor maps white, closes the courts and sends everyone to the indoor gyms. Checked every 30 minutes. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
 | [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
 | [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |
