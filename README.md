@@ -105,6 +105,12 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`daily_rare_item.R`](daily_rare_item.R) | The gear shop's quick-buy Gatorade and daily rare item. |
 | [`hall_of_fame.R`](hall_of_fame.R) | Career stats per creature and retired-jersey banners. |
 
+### Tools (run on a laptop, not part of the game)
+
+| Folder | What it does |
+|---|---|
+| [`balance_simulator/`](balance_simulator/) | The balance simulator. `Rscript balance_simulator/balance_sim.R` loads the real game rules and plays tens of thousands of games: every creature against every other at Lv 5, 15 and 30, every move against every defense, and one-move tests against the smart CPU. It flags anything too strong and writes a report, tables and charts to `balance_simulator/results/`. It only reports and never changes a number in the game. Kept out of the shinyapps.io upload by `.rscignore`. |
+
 [`screenshots/`](screenshots/) holds the gameplay captures. Older shots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png) and [Riverside Gym](riverside-gym.png) are still in the repo.
 
 ## Under the hood
@@ -113,7 +119,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 - Every shot is a probability built from the two creatures' stats, then rolled with `runif()`.
 - Game state lives in Shiny `reactiveValues`; saves use `saveRDS()` plus cloud sync.
 - New features plug in by wrapping core functions, so each module can be added or removed on its own.
-- Balance is checked by simulating games in R. For example, the XP curve was flattened in v1.17 after the numbers showed Lv 25 took about 490 wins. It now takes about 175.
+- Balance is checked by simulating games in R (`balance_simulator/`). For example, the XP curve was flattened in v1.17 after the numbers showed Lv 25 took about 490 wins. It now takes about 175.
 
 ## Roadmap
 
