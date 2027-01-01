@@ -1966,6 +1966,7 @@ R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the
 AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
 CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
 WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
+PD_ON <- load_module("played_today.R") && exists("pd_quiet")     # Trainers you played today don't call you out again until tomorrow (played_today.R)
 HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
 
 server <- function(input, output, session) {
@@ -2412,6 +2413,7 @@ server <- function(input, output, session) {
       if (is.null(TRAINERS[[t]]$dir)) next
       tp <- which(M == t, arr.ind = TRUE)
       if (!nrow(tp) || is_beaten(t)) next
+      if (PD_ON && isTRUE(tryCatch(pd_quiet(rv, t), error = function(e) FALSE))) next   # played today: talk to them for a rematch (played_today.R)
       cell <- c(tp[1, 1], tp[1, 2])
       for (k in 1:5) {
         cell <- cell + TRAINERS[[t]]$dir
@@ -2862,6 +2864,7 @@ server <- function(input, output, session) {
       if (!had && isTRUE(p$rival$active))
         lines <- c(sprintf("%s: \"I won't forget this.\" %s is now your RIVAL. Watch the tall grass.", rv$opponent, rv$opponent), lines)
     }
+    if (PD_ON && !is.null(rv$opponent_id)) p <- tryCatch(pd_mark(rv, p, rv$opponent_id), error = function(e) p)   # played today (played_today.R)
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
     if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival) || isTRUE(LG_ON && lg_active(rv))), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R

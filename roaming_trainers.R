@@ -9,7 +9,9 @@
 #     map you can watch them wander a step at a time.
 #   - When one spots you (a few tiles away in a straight line), or you
 #     walk up to one, they challenge you. You can say "Not now". After a
-#     game, or a "Not now", that trainer leaves you alone for 30 minutes.
+#     "Not now", that trainer leaves you alone for 30 minutes. After a game
+#     (win or lose), they don't call you out again until the next day
+#     (played_today.R); walk up and talk to them for a rematch anytime.
 #   - They train on their own, even while you're away. Every 30 minutes
 #     the trainers who are awake pair up and play each other with the same
 #     battle engine you use, and earn XP by the same rule as you
@@ -379,6 +381,13 @@ rt_cooling <- function(rv, id) {
   snub <- rv$rt_snub[[id]] %||% 0
   now - max(last, snub) < rt_tp("tp_cooldown_min", RT_COOLDOWN_MIN, id, RT_COOLDOWN_MIN) * 60   # (trainer_personalities.R)
 }
+# Played them today (win, loss or HORSE)? Then they don't call you out on a walk-by
+# until the next day; talk to them for a rematch (played_today.R).
+rt_played_today <- function(rv, id) {
+  if (!exists("pd_quiet", mode = "function")) return(FALSE)
+  isTRUE(tryCatch(pd_quiet(rv, paste0("rt:", id), at = rv$player$world$crew[[id]]$last_vs),
+                  error = function(e) FALSE))
+}
 rt_creature_now <- function(rv, id) rt_creature(id, rt_world(rv$player)$crew[[id]])
 
 rt_challenge <- function(rv, id, say) {
@@ -395,11 +404,7 @@ rt_talk_at <- function(rv, pos, say) {
   if (is.null(rv$player) || !(rv$map %in% RT_MAPS)) return(FALSE)
   id <- rt_who_at(rv, pos)
   if (is.null(id)) return(FALSE)
-  m <- RT_CREW[[id]]; cr <- rt_world(rv$player)$crew[[id]]
-  if (rt_cooling(rv, id)) {
-    say(sprintf("%s: Still catching my breath. I'm %d-%d out here, and my %s is Lv %d. Catch me later!",
-                m$name, cr$wins, cr$losses, rt_creature(id, cr)$name, cr$level))
-  } else rt_challenge(rv, id, say)
+  rt_challenge(rv, id, say)   # you walked up to them, so they'll always run it back with you
   TRUE
 }
 
@@ -408,7 +413,7 @@ rt_spot <- function(rv, say) {
   if (is.null(rv$player) || !is.null(rv$dlg_action) || !(rv$map %in% RT_MAPS)) return(FALSE)
   h <- rt_here(rv); M <- MAPS[[rv$map]]$m
   for (id in names(h)) {
-    if (rt_cooling(rv, id)) next
+    if (rt_cooling(rv, id) || rt_played_today(rv, id)) next   # played today: they wait for tomorrow (played_today.R)
     tp <- h[[id]]$pos; d <- rv$pos - tp
     if (!(d[1] == 0 || d[2] == 0) || max(abs(d)) > rt_tp("tp_sight", RT_SIGHT, id, RT_SIGHT) || max(abs(d)) == 0) next   # (trainer_personalities.R)
     step <- sign(d); cell <- tp; clear <- TRUE
@@ -477,7 +482,7 @@ rt_map_svg <- function(svg, mk, rv) {
                                    '<rect x="%g" y="%g" width="14" height="13" rx="3" fill="%s"/>',
                                    '<rect x="%g" y="%g" width="5" height="9" rx="1.5" fill="#6b4a2b"/></g>'),
                             cx, cy - 6, cx - 7, cy, m$jersey, cx + 5, cy + 1))   # a little backpack: they're out roaming
-    if (!rt_cooling(rv, id))
+    if (!rt_cooling(rv, id) && !rt_played_today(rv, id))
       bits <- c(bits, sprintf(paste0('<g shape-rendering="auto"><circle cx="%g" cy="%g" r="5.5" fill="#ffd166" stroke="#14161c" stroke-width="1"/>',
                                      '<rect x="%g" y="%g" width="1.8" height="4.5" fill="#14161c"/><rect x="%g" y="%g" width="1.8" height="1.6" fill="#14161c"/></g>'),
                               cx + 8, cy - 14, cx + 7.1, cy - 17.5, cx + 7.1, cy - 12.2))   # "!": ready to play you
