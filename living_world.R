@@ -127,6 +127,39 @@ lw_grass_line <- function(rv) {
   }
 }
 
+# ---- Nobody on a closed court --------------------------------------
+# When rain or snow closes an outdoor court, the people who stand on it
+# (Rookie Rae, Streetball Sly and Handles Hana at The Cage) head indoors:
+# they're taken off the map, and talking to the spot says where they went.
+lw_people_chars <- function() unique(c(get0("PERSON_CHARS", ifnotfound = character(0)), names(TRAINERS), names(NPCS)))
+lw_court_people <- function(mk) {
+  mp <- MAPS[[mk]]
+  if (is.null(mp) || !(mk %in% LW_OUTDOORS)) return(character(0))
+  ch <- unlist(lapply(mp$courts, function(ct) ct$chars %||% character(0)))
+  intersect(ch, lw_people_chars())
+}
+lw_court_empty <- function(rv, ch) isTRUE(lw_raining(rv)) && ch %in% lw_court_people(rv$map)
+lw_court_closed_line <- function(rv, ch) {
+  if (!lw_court_empty(rv, ch)) return(NULL)
+  who <- if (identical(ch, "N")) "Rookie Rae" else TRAINERS[[ch]]$name %||% NPCS[[ch]]$name %||% "Everyone"
+  sprintf("The court's empty. %s headed to the indoor gym until the %s stops.",
+          who, if (lw_snowing(rv)) "snow" else "rain")
+}
+# render_map() draws each person as this exact piece, so it can be taken off
+lw_base_person <- function(i, j, jersey) {
+  cx <- (j - 0.5) * TS; cy <- (i - 0.5) * TS
+  sprintf('<g shape-rendering="auto"><circle cx="%g" cy="%g" r="6" fill="#5b3a29"/><rect x="%g" y="%g" width="14" height="13" rx="3" fill="%s"/></g>',
+          cx, cy - 6, cx - 7, cy, jersey)
+}
+lw_jersey <- function(ch) if (identical(ch, "N")) "#7f77dd" else if (ch %in% names(TRAINERS)) TRAINERS[[ch]]$jersey else NPCS[[ch]]$jersey
+lw_remove_people <- function(svg, M, gone) {
+  for (ch in gone) {
+    idx <- which(M == ch, arr.ind = TRUE)
+    if (nrow(idx)) svg <- sub(lw_base_person(idx[1, 1], idx[1, 2], lw_jersey(ch)), "", svg, fixed = TRUE)
+  }
+  svg
+}
+
 # ---- Gym hours ---------------------------------------------------
 # The line when you walk up to a closed gym door (NULL when it's open)
 lw_closed_line <- function(rv, to) {
@@ -136,6 +169,8 @@ lw_closed_line <- function(rv, to) {
 }
 # Still inside when the gym closes: the trainers are packing up
 lw_trainer_closed <- function(rv, t) {
+  court <- lw_court_closed_line(rv, t)   # rain or snow sent them indoors
+  if (!is.null(court)) return(court)
   if (!(rv$map %in% LW_GYM_MAPS) || lw_gyms_open(rv)) return(NULL)
   if (!(t %in% MAPS[[rv$map]]$m)) return(NULL)
   sprintf("%s: The gym's closed for the night, coach. Lights come back on at %s.",
@@ -190,7 +225,7 @@ LW_SNOW_PATH <- "#d3d9e2"   # plowed paths, a little grey so you can still see t
 # Snow on the ground: grass, paths, trees, water and the signpost square get
 # snowy colors, tile by tile. Buildings, doors, exits and the people's own
 # squares stay as they are; outdoor courts get a light frost.
-lw_snow_ground <- function(M) {
+lw_snow_ground <- function(M, frost = character(0)) {
   out <- character(0)
   rect <- function(i, j, col, op = 1) sprintf('<rect x="%d" y="%d" width="%d" height="%d" fill="%s"%s pointer-events="none"/>',
                                               (j - 1) * TS, (i - 1) * TS, TS, TS, col,
@@ -208,7 +243,7 @@ lw_snow_ground <- function(M) {
                             sprintf('<ellipse cx="%g" cy="%g" rx="8" ry="4.5" fill="#ffffff" shape-rendering="auto" pointer-events="none"/>', x + TS / 2, y + TS / 2 - 5))
       else if (ch == "W") c(rect(i, j, "#c9e0f2"),
                             sprintf('<path d="M%g %g l10 -6" stroke="#eef6fd" stroke-width="2" pointer-events="none"/>', x + 6, y + 18))
-      else if (ch %in% c("c", "k")) rect(i, j, "#ffffff", 0.35)
+      else if (ch %in% c("c", "k", frost)) rect(i, j, "#ffffff", 0.35)
       else NULL)
   }
   out
@@ -260,7 +295,7 @@ lw_night_person <- function(i, j, jersey, outline = FALSE) {
 
 # day = TRUE (snow by day): only the signpost and the people are drawn
 # again, since the snow covers the ground they stand on.
-lw_night_top <- function(mp, M, pos, mk, rv, day = FALSE) {
+lw_night_top <- function(mp, M, pos, mk, rv, day = FALSE, gone = character(0)) {
   out <- character(0)
   x0 <- function(j) (j - 1) * TS
   y0 <- function(i) (i - 1) * TS
@@ -300,11 +335,10 @@ lw_night_top <- function(mp, M, pos, mk, rv, day = FALSE) {
                                 mp$signs[[s]], 11))
   }
   # People on the map, then the roaming crew (roaming_trainers.R draws them)
-  for (ch in PERSON_CHARS) {
+  for (ch in setdiff(PERSON_CHARS, gone)) {   # not the ones the weather sent indoors
     idx <- which(M == ch, arr.ind = TRUE)
     if (!nrow(idx)) next
-    jersey <- if (ch == "N") "#7f77dd" else if (ch %in% names(TRAINERS)) TRAINERS[[ch]]$jersey else NPCS[[ch]]$jersey
-    out <- c(out, lw_night_person(idx[1, 1], idx[1, 2], jersey))
+    out <- c(out, lw_night_person(idx[1, 1], idx[1, 2], lw_jersey(ch)))
   }
   if (exists("rt_map_svg", mode = "function")) {
     crew <- tryCatch(rt_map_svg("</svg>", mk, rv), error = function(e) "</svg>")
@@ -322,12 +356,14 @@ lw_map_svg <- function(svg, mk, pos, rv) {
   outdoors <- mk %in% LW_OUTDOORS
   night <- lw_is_night(rv); open <- lw_gyms_open(rv)
   sky <- lw_weather(rv); rain <- identical(sky, "rain"); snow <- identical(sky, "snow")
+  gone <- if (outdoors && (rain || snow)) lw_court_people(mk) else character(0)
+  svg <- lw_remove_people(svg, M, gone)   # nobody stands on a closed court
 
   if (outdoors && snow) {
     # Snow: snowy ground, trees and water, then the buildings again with
     # snow on the roofs. At night the tint goes on top, so the snow turns
     # moonlit blue.
-    extra <- c(extra, lw_snow_ground(M),
+    extra <- c(extra, lw_snow_ground(M, frost = gone),
       if (!night) lw_night_buildings(M, snow = TRUE, night = FALSE))
   }
   if (outdoors && night) {
@@ -373,7 +409,7 @@ lw_map_svg <- function(svg, mk, pos, rv) {
   if (outdoors && (night || snow)) {
     # Readable top layer, drawn over the tint, the rain and the snow: lit
     # doors, the signpost, name labels, the people and you.
-    extra <- c(extra, lw_night_top(mp, M, pos, mk, rv, day = !night))
+    extra <- c(extra, lw_night_top(mp, M, pos, mk, rv, day = !night, gone = gone))
   }
   extra <- c(extra, signs)
   if (outdoors && !open) {
