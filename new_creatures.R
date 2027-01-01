@@ -5,10 +5,10 @@
 # Each one is wild-only: meet it in the tall grass, beat it and recruit it.
 #
 #   Creature     Type   SHT SPD DEF STA  Out              Signature (pts)
-#   Swatodile    Water   50  55  90 125  daytime          Death Roll (2, drains 25)
-#   Chargeback   Earth   55  62  88 120  dawn and dusk    Bulldoze (2)
+#   Swatodile    Water   50  55  80 125  daytime          Death Roll (2, drains 25)
+#   Chargeback   Earth   55  62  78 120  dawn and dusk    Bulldoze (2)
 #   Roodunk      Volt    55  88  60 105  daytime          Pouch Slam (2, drains 25)
-#   Slidewing    Ice     60  80  78 100  daytime          Ice Slide (2, ignores D)
+#   Slidewing    Ice     60  75  78 100  daytime          Ice Slide (2, ignores D)
 #   Twisterhoop  Wind    78  82  55  95  daytime          Cyclone Spin (2, ignores D)
 #   Box Out      Earth   50  50  85 140  daytime          Crate Crash (2, drains 25)
 #   Nightswipe   Fire    68  92  62  95  night only       Shadow Step (2, ignores D)
@@ -51,10 +51,10 @@
 # ============================================================
 
 NC_SPECIES <- list(
-  Swatodile     = list(shooting = 50, speed = 55, defense = 90, stamina = 125),
-  Chargeback    = list(shooting = 55, speed = 62, defense = 88, stamina = 120),
+  Swatodile     = list(shooting = 50, speed = 55, defense = 80, stamina = 125),   # defense 90 -> 80 (balance simulator, Jan 1 2027)
+  Chargeback    = list(shooting = 55, speed = 62, defense = 78, stamina = 120),   # defense 88 -> 78 (balance simulator, Jan 1 2027)
   Roodunk       = list(shooting = 55, speed = 88, defense = 60, stamina = 105),
-  Slidewing     = list(shooting = 60, speed = 80, defense = 78, stamina = 100),
+  Slidewing     = list(shooting = 60, speed = 75, defense = 78, stamina = 100),   # speed 80 -> 75 (balance simulator, Jan 1 2027)
   Twisterhoop   = list(shooting = 78, speed = 82, defense = 55, stamina = 95),
   "Box Out"     = list(shooting = 50, speed = 50, defense = 85, stamina = 140),
   Nightswipe    = list(shooting = 68, speed = 92, defense = 62, stamina = 95)
