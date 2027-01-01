@@ -200,8 +200,10 @@ rc_server <- function(input, output, rv, session = shiny::getDefaultReactiveDoma
     session$userData$rc_floor <- on
     if (on) {
       rain <- isTRUE(lw_call("lw_raining", FALSE, rv))
+      snow <- isTRUE(lw_call("lw_snowing", FALSE, rv))   # real snow (live_weather.R)
       rv$log <- c(sprintf("Rec Center floor: drives can hit a dead spot and lose the ball (%.0f%%), for both sides.", RC_DEAD_SPOT * 100),
-                  if (rain) "It's pouring outside, so the whole town is in here watching.",
+                  if (snow) "It's snowing outside, so the whole town is in here warming up and watching."
+                  else if (rain) "It's pouring outside, so the whole town is in here watching.",
                   rv$log)
     }
   })
