@@ -5,3 +5,7 @@ court_legends_save.rds
 
 # Secret keys (OPENWEATHER_API_KEY) stay on the laptop
 .Renviron
+
+# Online multiplayer: the real Supabase address and key stay on the laptop
+# (copy supabase_config.example.json to supabase_config.json and fill it in)
+supabase_config.json

@@ -50,6 +50,7 @@ Everybody. It's easy to pick up and goes as deep as you want. A kid can just wal
 - **On Fire:** hit 3 threes in a row and you get the ball again. The CPU plays by the same rule.
 - **Type matchups:** six types on a wheel (Fire > Ice > Water > Earth > Volt > Wind > Fire). Shots against a type you beat are 6% more likely to go in.
 - **1v1 and 2v2**, with a switchable **Game Boy look** and a night palette.
+- **Online 1v1 (first version):** host a game for a 6-character room code, a friend joins with it, you both see each other's creature in the lobby, then play a live battle where each of you picks a move and the possession plays out once both are in. Same rules as single player. No XP or coins from online games yet.
 - **Gyms and badges:** Splash (shooting) and Blur (speed), each with its own playstyle to read.
 - **Build your creature:** create your own, train at the Coach Lab and weight room, unlock defense specialties, swap move loadouts, and evolve at levels 10 and 25.
 - **League season:** a 10-week season against CPU teams, then a top-four playoff for the trophy.
@@ -89,6 +90,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`horse.R`](horse.R) | HORSE challenges: Swish Sam and Range Rita (once beaten), Gym Leader Splash (once you have the Shooting Badge) and the roaming Wanderin' Wren ask for HORSE. Call a trick shot (bank shot, no-look, behind the backboard, corner three, reverse layup); make it and they must match it or take a letter. Same odds and rules for the CPU. Win for a free rare item, one per trainer per day. |
 | [`live_weather.R`](live_weather.R) | Live weather: the real sky where the player is. The game asks once for the player's location (or a city or ZIP code) and keeps the choice in the save; Change on the weather bar asks again. OpenWeather first (key in the `OPENWEATHER_API_KEY` environment variable, set in a `.Renviron` next to app.R that never goes to GitHub), Open-Meteo if there's no key or it fails, dry if both fail. Real rain closes the outdoor courts; real snow turns the outdoor maps white, closes the courts and sends everyone to the indoor gyms. Checked every 30 minutes. |
 | [`win_probability.R`](win_probability.R) | The live win chance bar across the top of every battle (1v1 and 2v2, Game Boy and classic looks). After each possession it plays out a few "what if" trips with the real rules, both sides picking like the game's CPU, and works out the rest of the game from how each side scores. It only uses what's on the screen, never peeks at the CPU's next move, never changes a roll and never writes anything; the AI never reads it. |
+| [`multiplayer.R`](multiplayer.R) | Online 1v1 (first version). Play online in the Coach Center: Host a game makes a 6-character room code, Join takes a friend's code, the lobby shows both players' active creatures, then a live battle where the player with the ball picks a shot and the other picks a defense, neither seeing the other's pick. Once both are in, the possession plays out with the same `resolve_possession()` rules as single player, on a neutral court. First to 11. Both games read the room every 1.5 seconds and check in every 5; a player whose game stops checking in for 60 seconds loses, and Leave game gives it up right away. No XP, coins or practice from online games, and the save is never touched. The shared state is one Supabase table (`multiplayer_tables.sql`); the address and key live in `supabase_config.json`, which never goes to GitHub. `options(cl_mp_local = TRUE)` runs it with a pretend server inside R, for two tabs on one laptop. Tests: `multiplayer_test.R`. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
 | [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
 | [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |
@@ -113,6 +115,15 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`balance_simulator/`](balance_simulator/) | The balance simulator. `Rscript balance_simulator/balance_sim.R` loads the real game rules and plays tens of thousands of games: every creature against every other at Lv 5, 15 and 30, every move against every defense, and one-move tests against the smart CPU. It flags anything too strong and writes a report, tables and charts to `balance_simulator/results/`. It only reports and never changes a number in the game. Kept out of the shinyapps.io upload by `.rscignore`. |
 
 [`screenshots/`](screenshots/) holds the gameplay captures. Older shots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png) and [Riverside Gym](riverside-gym.png) are still in the repo.
+
+## Online multiplayer setup (one time)
+
+1. Make a free project at [supabase.com](https://supabase.com) (New project, any name, any region near you).
+2. In the project, open **SQL Editor**, click **New query**, paste all of [`multiplayer_tables.sql`](multiplayer_tables.sql) and click **Run**. It makes the `cl_rooms` table and lets the game read, add and update rooms, nothing else.
+3. Click **Connect** at the top of the project, or open **Project Settings** and then **API Keys**. Copy the **Project URL** (it looks like `https://abcd1234.supabase.co`) and the **publishable** key (older projects call it the **anon public** key). Never use the secret or service_role key here.
+4. In the game's folder, copy `supabase_config.example.json` to `supabase_config.json` and paste the two values in place of `YOUR-PROJECT` and `YOUR-ANON-KEY`.
+5. Run `source("multiplayer_test.R")` in RStudio. Part 2 plays one game against your real Supabase project.
+6. Deploy as usual. `supabase_config.json` goes up to shinyapps.io with the game (it has to, so the live game can reach Supabase) but never to GitHub (`.gitignore`). Only the R server reads it, so the key never reaches a player's browser.
 
 ## Under the hood
 

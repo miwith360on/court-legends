@@ -1969,6 +1969,7 @@ WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehous
 PD_ON <- load_module("played_today.R") && exists("pd_quiet")     # Trainers you played today don't call you out again until tomorrow (played_today.R)
 HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
 WP_ON <- load_module("win_probability.R") && exists("wp_server") && exists("wp_slot")   # Live win chance bar on every battle (win_probability.R), after every module that changes the battle rules
+MP_ON <- load_module("multiplayer.R") && exists("mp_server") && exists("mp_ui")   # Online 1v1 with a room code (multiplayer.R), last, so online games use every battle rule
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2258,6 +2259,7 @@ server <- function(input, output, session) {
         if (DS_ON) actionButton("ds_open", "Defense specialties", class = "btn-sig"),
         if (LO_ON) actionButton("lo_open", "Loadout", class = "btn-sig"),
         uiOutput("duo_button"),
+        if (MP_ON) mp_button(),   # Play online (1v1) (multiplayer.R)
         if (GB_ON) actionButton("gb_look", gb_look_label(rv), class = "btn-sig"),
         actionButton("to_town", "Back to the map"),
         actionButton("export_save", "Export save (move to another device)", class = "btn-sig"),
@@ -2294,6 +2296,9 @@ server <- function(input, output, session) {
         div(class = "log", uiOutput("log")),
         if (GB_ON) actionButton("gb_look", "Switch to the Game Boy look", class = "btn-quiet")
       )
+
+    } else if (rv$stage == "online") {
+      if (MP_ON) mp_ui() else NULL   # online 1v1 (multiplayer.R)
 
     } else if (rv$stage == "shop") {
       tagList(
@@ -2985,6 +2990,7 @@ server <- function(input, output, session) {
   # Game Boy battle look (gameboy_battle.R)
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
   if (WP_ON) wp_server(input, output, rv, team_pts, DUO_TARGET)   # live win chance bar (win_probability.R)
+  if (MP_ON) mp_server(input, output, rv, session)   # online 1v1 (multiplayer.R)
   if (CT_ON) ct_server(input, output, rv)   # court types (court_types.R)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
