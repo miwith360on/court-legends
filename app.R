@@ -2364,6 +2364,8 @@ server <- function(input, output, session) {
   is_beaten <- function(t) t %in% rv$player$beaten
 
   talk_rae <- function() {
+    shut <- lw_call("lw_court_closed_line", NULL, rv, "N")   # rain or snow sent Rae indoors (living_world.R)
+    if (!is.null(shut)) { say(shut); return() }
     if (is.null(rv$player)) {
       say("Rookie Rae: You don't even have a creature yet! Go see Professor Hoops in the coach lab.")
     } else {
