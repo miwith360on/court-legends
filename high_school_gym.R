@@ -19,7 +19,7 @@
 #
 # How it plugs in: this file patches Riverside's map, adds the
 # building and the inside map, wraps render_map() for the drawing and
-# resolve_possession() for the crowd lines, and hs_server() notes when
+# resolve_possession() for the crowd lines, and hsg_server() notes when
 # a game starts inside. Take this file away and the space is open again.
 #
 # Test on your laptop:
@@ -185,7 +185,8 @@ if (HS_ON_MAP && !isTRUE(attr(resolve_possession, "hs_wrapped"))) {
 }
 
 # ---- Server: games inside -------------------------------------------------
-hs_server <- function(input, output, rv, session = shiny::getDefaultReactiveDomain()) {
+# Named hsg_server (not hs_server) so horse.R's hs_server doesn't replace it.
+hsg_server <- function(input, output, rv, session = shiny::getDefaultReactiveDomain()) {
   if (!HS_ON_MAP) return(invisible())
   observeEvent(rv$stage, {
     if (is.null(session)) return()
@@ -194,8 +195,10 @@ hs_server <- function(input, output, rv, session = shiny::getDefaultReactiveDoma
     session$userData$hs_crowd <- on
     if (on) {
       rain <- isTRUE(lw_call("lw_raining", FALSE, rv))
+      snow <- isTRUE(lw_call("lw_snowing", FALSE, rv))   # real snow (live_weather.R)
       rv$log <- c(sprintf("%s gym: the bleachers are packed and the crowd is LOUD.", HS_SCHOOL),
-                  if (rain) "Rain outside, so half of Riverside squeezed in to watch.",
+                  if (snow) "Snow outside, so half of Riverside squeezed in to stay warm and watch."
+                  else if (rain) "Rain outside, so half of Riverside squeezed in to watch.",
                   rv$log)
     }
   })

@@ -1,0 +1,274 @@
+"a","b","level","games","a_wins","b_wins","draws","possessions"
+"Blazehoop","Dunkadon",5,100,30,70,0,2307
+"Blazehoop","Swishtail",5,100,32,68,0,1689
+"Blazehoop","Rimrattler",5,100,27,73,0,2043
+"Blazehoop","Glasshog",5,100,52,48,0,2711
+"Blazehoop","Zoomander",5,100,59,41,0,1630
+"Blazehoop","Swatodile",5,100,32,68,0,2357
+"Blazehoop","Chargeback",5,100,36,64,0,2176
+"Blazehoop","Roodunk",5,100,42,58,0,1767
+"Blazehoop","Slidewing",5,100,46,54,0,2205
+"Blazehoop","Twisterhoop",5,100,32,68,0,1698
+"Blazehoop","Box Out",5,100,16,84,0,2539
+"Blazehoop","Nightswipe",5,100,42,58,0,1736
+"Blazehoop","Eclipsaur",5,100,2,98,0,1685
+"Dunkadon","Swishtail",5,100,59,41,0,2541
+"Dunkadon","Rimrattler",5,100,44,56,0,2863
+"Dunkadon","Glasshog",5,100,57,43,0,3673
+"Dunkadon","Zoomander",5,100,84,16,0,2112
+"Dunkadon","Swatodile",5,100,29,71,0,3810
+"Dunkadon","Chargeback",5,100,59,41,0,3537
+"Dunkadon","Roodunk",5,100,70,30,0,2533
+"Dunkadon","Slidewing",5,100,57,43,0,3099
+"Dunkadon","Twisterhoop",5,100,76,24,0,2383
+"Dunkadon","Box Out",5,100,48,52,0,4038
+"Dunkadon","Nightswipe",5,100,60,40,0,2604
+"Dunkadon","Eclipsaur",5,100,9,91,0,2572
+"Swishtail","Rimrattler",5,100,43,57,0,2220
+"Swishtail","Glasshog",5,100,37,63,0,2426
+"Swishtail","Zoomander",5,100,42,58,0,1673
+"Swishtail","Swatodile",5,100,44,56,0,2562
+"Swishtail","Chargeback",5,100,45,55,0,2593
+"Swishtail","Roodunk",5,100,15,85,0,1837
+"Swishtail","Slidewing",5,100,37,63,0,2192
+"Swishtail","Twisterhoop",5,100,51,49,0,1819
+"Swishtail","Box Out",5,100,35,65,0,2606
+"Swishtail","Nightswipe",5,100,54,46,0,1793
+"Swishtail","Eclipsaur",5,100,8,92,0,1681
+"Rimrattler","Glasshog",5,100,13,87,0,3115
+"Rimrattler","Zoomander",5,100,66,34,0,1959
+"Rimrattler","Swatodile",5,100,45,55,0,3301
+"Rimrattler","Chargeback",5,100,74,26,0,2862
+"Rimrattler","Roodunk",5,100,42,58,0,2235
+"Rimrattler","Slidewing",5,100,15,85,0,2616
+"Rimrattler","Twisterhoop",5,100,48,52,0,2188
+"Rimrattler","Box Out",5,100,62,38,0,3618
+"Rimrattler","Nightswipe",5,100,49,51,0,2221
+"Rimrattler","Eclipsaur",5,100,3,97,0,2097
+"Glasshog","Zoomander",5,100,63,37,0,2506
+"Glasshog","Swatodile",5,100,81,19,0,4444
+"Glasshog","Chargeback",5,100,49,51,0,4146
+"Glasshog","Roodunk",5,100,60,40,0,2805
+"Glasshog","Slidewing",5,100,51,49,0,3607
+"Glasshog","Twisterhoop",5,100,67,33,0,2601
+"Glasshog","Box Out",5,100,42,58,0,4467
+"Glasshog","Nightswipe",5,100,32,68,0,2810
+"Glasshog","Eclipsaur",5,100,9,91,0,2863
+"Zoomander","Swatodile",5,100,44,56,0,2492
+"Zoomander","Chargeback",5,100,13,87,0,2016
+"Zoomander","Roodunk",5,100,32,68,0,1813
+"Zoomander","Slidewing",5,100,38,62,0,2245
+"Zoomander","Twisterhoop",5,100,67,33,0,1729
+"Zoomander","Box Out",5,100,19,81,0,2264
+"Zoomander","Nightswipe",5,100,34,66,0,1679
+"Zoomander","Eclipsaur",5,100,7,93,0,1532
+"Swatodile","Chargeback",5,100,80,20,0,3842
+"Swatodile","Roodunk",5,100,45,55,0,2869
+"Swatodile","Slidewing",5,100,24,76,0,3443
+"Swatodile","Twisterhoop",5,100,62,38,0,2773
+"Swatodile","Box Out",5,100,63,37,0,4443
+"Swatodile","Nightswipe",5,100,56,44,0,2984
+"Swatodile","Eclipsaur",5,100,10,90,0,2889
+"Chargeback","Roodunk",5,100,77,23,0,2563
+"Chargeback","Slidewing",5,100,44,56,0,3289
+"Chargeback","Twisterhoop",5,100,55,45,0,2585
+"Chargeback","Box Out",5,100,46,54,0,4271
+"Chargeback","Nightswipe",5,100,51,49,0,2643
+"Chargeback","Eclipsaur",5,100,14,86,0,2535
+"Roodunk","Slidewing",5,100,45,55,0,2372
+"Roodunk","Twisterhoop",5,100,83,17,0,1820
+"Roodunk","Box Out",5,100,16,84,0,2614
+"Roodunk","Nightswipe",5,100,57,43,0,1946
+"Roodunk","Eclipsaur",5,100,10,90,0,1920
+"Slidewing","Twisterhoop",5,100,72,28,0,2345
+"Slidewing","Box Out",5,100,52,48,0,3788
+"Slidewing","Nightswipe",5,100,36,64,0,2383
+"Slidewing","Eclipsaur",5,100,10,90,0,2352
+"Twisterhoop","Box Out",5,100,28,72,0,2397
+"Twisterhoop","Nightswipe",5,100,54,46,0,1899
+"Twisterhoop","Eclipsaur",5,100,3,97,0,1550
+"Box Out","Nightswipe",5,100,59,41,0,2738
+"Box Out","Eclipsaur",5,100,17,83,0,3039
+"Nightswipe","Eclipsaur",5,100,11,89,0,1887
+"Blazehoop","Dunkadon",15,100,31,69,0,2186
+"Blazehoop","Swishtail",15,100,39,61,0,1426
+"Blazehoop","Rimrattler",15,100,43,57,0,1843
+"Blazehoop","Glasshog",15,100,48,52,0,2441
+"Blazehoop","Zoomander",15,100,58,42,0,1259
+"Blazehoop","Swatodile",15,100,33,67,0,2461
+"Blazehoop","Chargeback",15,100,36,64,0,1987
+"Blazehoop","Roodunk",15,100,45,55,0,1538
+"Blazehoop","Slidewing",15,100,53,47,0,1796
+"Blazehoop","Twisterhoop",15,100,34,66,0,1373
+"Blazehoop","Box Out",15,100,21,79,0,2248
+"Blazehoop","Nightswipe",15,100,44,56,0,1421
+"Blazehoop","Eclipsaur",15,100,11,89,0,1618
+"Dunkadon","Swishtail",15,100,69,31,0,2172
+"Dunkadon","Rimrattler",15,100,37,63,0,2927
+"Dunkadon","Glasshog",15,100,58,42,0,4165
+"Dunkadon","Zoomander",15,100,90,10,0,2008
+"Dunkadon","Swatodile",15,100,29,71,0,3574
+"Dunkadon","Chargeback",15,100,56,44,0,3611
+"Dunkadon","Roodunk",15,100,82,18,0,2466
+"Dunkadon","Slidewing",15,100,60,40,0,2973
+"Dunkadon","Twisterhoop",15,100,71,29,0,2226
+"Dunkadon","Box Out",15,100,49,51,0,4284
+"Dunkadon","Nightswipe",15,100,61,39,0,2223
+"Dunkadon","Eclipsaur",15,100,22,78,0,2829
+"Swishtail","Rimrattler",15,100,44,56,0,1875
+"Swishtail","Glasshog",15,100,29,71,0,2465
+"Swishtail","Zoomander",15,100,36,64,0,1455
+"Swishtail","Swatodile",15,100,33,67,0,2432
+"Swishtail","Chargeback",15,100,36,64,0,2269
+"Swishtail","Roodunk",15,100,20,80,0,1566
+"Swishtail","Slidewing",15,100,35,65,0,1908
+"Swishtail","Twisterhoop",15,100,49,51,0,1560
+"Swishtail","Box Out",15,100,36,64,0,2552
+"Swishtail","Nightswipe",15,100,63,37,0,1597
+"Swishtail","Eclipsaur",15,100,10,90,0,1569
+"Rimrattler","Glasshog",15,100,16,84,0,2711
+"Rimrattler","Zoomander",15,100,57,43,0,1768
+"Rimrattler","Swatodile",15,100,50,50,0,3262
+"Rimrattler","Chargeback",15,100,75,25,0,3145
+"Rimrattler","Roodunk",15,100,44,56,0,2008
+"Rimrattler","Slidewing",15,100,19,81,0,2478
+"Rimrattler","Twisterhoop",15,100,64,36,0,1804
+"Rimrattler","Box Out",15,100,59,41,0,3541
+"Rimrattler","Nightswipe",15,100,49,51,0,2001
+"Rimrattler","Eclipsaur",15,100,17,83,0,2107
+"Glasshog","Zoomander",15,100,69,31,0,2245
+"Glasshog","Swatodile",15,100,85,15,0,4185
+"Glasshog","Chargeback",15,100,50,50,0,4504
+"Glasshog","Roodunk",15,100,59,41,0,2711
+"Glasshog","Slidewing",15,100,44,56,0,3630
+"Glasshog","Twisterhoop",15,100,71,29,0,2582
+"Glasshog","Box Out",15,100,55,45,0,5351
+"Glasshog","Nightswipe",15,100,34,66,0,2651
+"Glasshog","Eclipsaur",15,100,20,80,0,3110
+"Zoomander","Swatodile",15,100,35,65,0,2104
+"Zoomander","Chargeback",15,100,20,80,0,2083
+"Zoomander","Roodunk",15,100,29,71,0,1579
+"Zoomander","Slidewing",15,100,32,68,0,1977
+"Zoomander","Twisterhoop",15,100,59,41,0,1496
+"Zoomander","Box Out",15,100,17,83,0,2158
+"Zoomander","Nightswipe",15,100,40,60,0,1551
+"Zoomander","Eclipsaur",15,100,16,84,0,1561
+"Swatodile","Chargeback",15,100,68,32,0,3965
+"Swatodile","Roodunk",15,100,53,47,0,2652
+"Swatodile","Slidewing",15,100,14,86,0,3440
+"Swatodile","Twisterhoop",15,100,63,37,0,2633
+"Swatodile","Box Out",15,100,67,33,0,5015
+"Swatodile","Nightswipe",15,100,50,50,0,2684
+"Swatodile","Eclipsaur",15,100,17,83,0,2988
+"Chargeback","Roodunk",15,100,70,30,0,2469
+"Chargeback","Slidewing",15,100,51,49,0,3154
+"Chargeback","Twisterhoop",15,100,66,34,0,2434
+"Chargeback","Box Out",15,100,40,60,0,4367
+"Chargeback","Nightswipe",15,100,48,52,0,2492
+"Chargeback","Eclipsaur",15,100,21,79,0,2670
+"Roodunk","Slidewing",15,100,50,50,0,2135
+"Roodunk","Twisterhoop",15,100,78,22,0,1667
+"Roodunk","Box Out",15,100,20,80,0,2405
+"Roodunk","Nightswipe",15,100,53,47,0,1706
+"Roodunk","Eclipsaur",15,100,24,76,0,1980
+"Slidewing","Twisterhoop",15,100,69,31,0,2139
+"Slidewing","Box Out",15,100,56,44,0,3889
+"Slidewing","Nightswipe",15,100,36,64,0,2136
+"Slidewing","Eclipsaur",15,100,17,83,0,2174
+"Twisterhoop","Box Out",15,100,35,65,0,2421
+"Twisterhoop","Nightswipe",15,100,54,46,0,1590
+"Twisterhoop","Eclipsaur",15,100,14,86,0,1776
+"Box Out","Nightswipe",15,100,64,36,0,2584
+"Box Out","Eclipsaur",15,100,24,76,0,3296
+"Nightswipe","Eclipsaur",15,100,16,84,0,1841
+"Blazehoop","Dunkadon",30,100,30,70,0,1919
+"Blazehoop","Swishtail",30,100,37,63,0,1280
+"Blazehoop","Rimrattler",30,100,38,62,0,1556
+"Blazehoop","Glasshog",30,100,46,54,0,2220
+"Blazehoop","Zoomander",30,100,63,37,0,1160
+"Blazehoop","Swatodile",30,100,34,66,0,1923
+"Blazehoop","Chargeback",30,100,41,59,0,1982
+"Blazehoop","Roodunk",30,100,34,66,0,1354
+"Blazehoop","Slidewing",30,100,50,50,0,1700
+"Blazehoop","Twisterhoop",30,100,40,60,0,1292
+"Blazehoop","Box Out",30,100,22,78,0,2035
+"Blazehoop","Nightswipe",30,100,49,51,0,1370
+"Blazehoop","Eclipsaur",30,100,34,66,0,1497
+"Dunkadon","Swishtail",30,100,65,35,0,2089
+"Dunkadon","Rimrattler",30,100,43,57,0,2610
+"Dunkadon","Glasshog",30,100,57,43,0,4273
+"Dunkadon","Zoomander",30,100,79,21,0,1728
+"Dunkadon","Swatodile",30,100,24,76,0,3960
+"Dunkadon","Chargeback",30,100,50,50,0,3494
+"Dunkadon","Roodunk",30,100,77,23,0,2122
+"Dunkadon","Slidewing",30,100,60,40,0,2805
+"Dunkadon","Twisterhoop",30,100,73,27,0,2024
+"Dunkadon","Box Out",30,100,47,53,0,4119
+"Dunkadon","Nightswipe",30,100,59,41,0,2126
+"Dunkadon","Eclipsaur",30,100,53,47,0,2839
+"Swishtail","Rimrattler",30,100,47,53,0,1644
+"Swishtail","Glasshog",30,100,37,63,0,2175
+"Swishtail","Zoomander",30,100,35,65,0,1302
+"Swishtail","Swatodile",30,100,30,70,0,2029
+"Swishtail","Chargeback",30,100,33,67,0,1963
+"Swishtail","Roodunk",30,100,23,77,0,1432
+"Swishtail","Slidewing",30,100,25,75,0,1759
+"Swishtail","Twisterhoop",30,100,52,48,0,1378
+"Swishtail","Box Out",30,100,28,72,0,2202
+"Swishtail","Nightswipe",30,100,50,50,0,1373
+"Swishtail","Eclipsaur",30,100,28,72,0,1622
+"Rimrattler","Glasshog",30,100,13,87,0,2884
+"Rimrattler","Zoomander",30,100,52,48,0,1453
+"Rimrattler","Swatodile",30,100,47,53,0,3440
+"Rimrattler","Chargeback",30,100,71,29,0,2933
+"Rimrattler","Roodunk",30,100,50,50,0,1703
+"Rimrattler","Slidewing",30,100,18,82,0,2124
+"Rimrattler","Twisterhoop",30,100,57,43,0,1787
+"Rimrattler","Box Out",30,100,63,37,0,3428
+"Rimrattler","Nightswipe",30,100,51,49,0,1724
+"Rimrattler","Eclipsaur",30,100,26,74,0,2112
+"Glasshog","Zoomander",30,100,66,34,0,1924
+"Glasshog","Swatodile",30,100,76,24,0,4600
+"Glasshog","Chargeback",30,100,58,42,0,4724
+"Glasshog","Roodunk",30,100,57,43,0,2346
+"Glasshog","Slidewing",30,100,50,50,0,3500
+"Glasshog","Twisterhoop",30,100,76,24,0,2226
+"Glasshog","Box Out",30,100,52,48,0,5320
+"Glasshog","Nightswipe",30,100,39,61,0,2391
+"Glasshog","Eclipsaur",30,100,46,54,0,3165
+"Zoomander","Swatodile",30,100,40,60,0,2008
+"Zoomander","Chargeback",30,100,19,81,0,1742
+"Zoomander","Roodunk",30,100,44,56,0,1351
+"Zoomander","Slidewing",30,100,50,50,0,1715
+"Zoomander","Twisterhoop",30,100,69,31,0,1354
+"Zoomander","Box Out",30,100,14,86,0,1925
+"Zoomander","Nightswipe",30,100,38,62,0,1416
+"Zoomander","Eclipsaur",30,100,33,67,0,1567
+"Swatodile","Chargeback",30,100,71,29,0,4316
+"Swatodile","Roodunk",30,100,51,49,0,2463
+"Swatodile","Slidewing",30,100,20,80,0,3301
+"Swatodile","Twisterhoop",30,100,69,31,0,2332
+"Swatodile","Box Out",30,100,73,27,0,4799
+"Swatodile","Nightswipe",30,100,62,38,0,2168
+"Swatodile","Eclipsaur",30,100,31,69,0,3117
+"Chargeback","Roodunk",30,100,79,21,0,2230
+"Chargeback","Slidewing",30,100,44,56,0,3225
+"Chargeback","Twisterhoop",30,100,64,36,0,2012
+"Chargeback","Box Out",30,100,57,43,0,5009
+"Chargeback","Nightswipe",30,100,59,41,0,2093
+"Chargeback","Eclipsaur",30,100,42,58,0,2704
+"Roodunk","Slidewing",30,100,50,50,0,1940
+"Roodunk","Twisterhoop",30,100,87,13,0,1385
+"Roodunk","Box Out",30,100,24,76,0,2169
+"Roodunk","Nightswipe",30,100,62,38,0,1467
+"Roodunk","Eclipsaur",30,100,40,60,0,1708
+"Slidewing","Twisterhoop",30,100,68,32,0,1779
+"Slidewing","Box Out",30,100,65,35,0,3914
+"Slidewing","Nightswipe",30,100,33,67,0,1914
+"Slidewing","Eclipsaur",30,100,48,52,0,2345
+"Twisterhoop","Box Out",30,100,26,74,0,2376
+"Twisterhoop","Nightswipe",30,100,52,48,0,1456
+"Twisterhoop","Eclipsaur",30,100,28,72,0,1695
+"Box Out","Nightswipe",30,100,54,46,0,2402
+"Box Out","Eclipsaur",30,100,45,55,0,3347
+"Nightswipe","Eclipsaur",30,100,41,59,0,1715
