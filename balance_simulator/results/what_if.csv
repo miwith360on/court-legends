@@ -1,13 +1,4 @@
 "creature","stat","change","games","win_rate"
-"Swatodile","defense",0,780,0.598717948717949
-"Swatodile","defense",-5,780,0.564102564102564
-"Swatodile","defense",-10,780,0.498717948717949
-"Chargeback","defense",0,780,0.621794871794872
-"Chargeback","defense",-5,780,0.558974358974359
-"Chargeback","defense",-10,780,0.503846153846154
-"Slidewing","speed",0,780,0.607692307692308
-"Slidewing","speed",-5,780,0.483333333333333
-"Slidewing","speed",-10,780,0.483333333333333
-"Eclipsaur","shooting",0,780,0.771794871794872
-"Eclipsaur","shooting",-5,780,0.770512820512821
-"Eclipsaur","shooting",-10,780,0.752564102564103
+"Eclipsaur","shooting",0,780,0.793589743589744
+"Eclipsaur","shooting",-5,780,0.783333333333333
+"Eclipsaur","shooting",-10,780,0.767948717948718

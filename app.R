@@ -180,7 +180,7 @@ def_moves <- list(
   Steal   = list(cost = 15,  label = "Steal (risky, -15 stamina)"),
   Rest    = list(cost = -20, label = "Rest (+20 stamina, no D)")
 )
-block_mod <- c(Jumper = -0.15, Three = -0.05, Drive = -0.25)
+block_mod <- c(Jumper = -0.12, Three = -0.04, Drive = -0.20)   # 80% of -0.15/-0.05/-0.25 (balance simulator, Jan 1 2027)
 
 # ---- Signature moves (unlock at SIG_LEVEL, 1x per battle) ----
 SIG_LEVEL <- 3
