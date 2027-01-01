@@ -92,7 +92,8 @@ SAVE_VERSION <- 2   # 2 = v1.18 saves (parked creatures, version stamp)
 # Gear and badge bonuses belong to the coach, so they move to whoever is active.
 COACH_FIELDS <- c("coins", "gear", "drinks", "badges", "beaten", "bench", "wins", "losses", "rival", "moves_used",
                   "cd_seen",   # cd_seen: games already turned into coach lab drills (coach_drills.R)
-                  "world")     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
+                  "world",     # world: the roaming trainers' levels, records and news (roaming_trainers.R)
+                  "weather")   # weather: where the player wants real weather from (live_weather.R)
 
 coach_bonus <- function(p) {
   b <- list(shooting = 0, speed = 0, defense = 0, max_stamina = 0)
@@ -1933,6 +1934,7 @@ SB_ON <- load_module("scout_book.R") && exists("sb_server")   # Scout Book (scou
 WR_ON <- load_module("weight_room.R") && exists("wr_strength") && exists("wr_drill_apply")   # after coach_drills.R
 HM_ON <- load_module("mixtape.R") && exists("hm_server")   # Highlight mixtape (mixtape.R)
 LW_ON <- load_module("living_world.R") && exists("lw_server")   # Living world: clock, night, gym hours, weather (living_world.R)
+LV_ON <- LW_ON && load_module("live_weather.R") && exists("lv_server")   # Live weather: the real sky where the player is (live_weather.R), after living_world.R
 CT_ON <- load_module("court_types.R") && exists("ct_server")   # Court types: hardwood, blacktop, rainy park (court_types.R)
 # Call a living_world.R helper if it loaded. If it didn't, or the helper errors,
 # it's always daytime, always dry, and the gyms never close, like before.
@@ -1941,6 +1943,8 @@ lw_call <- function(f, default, ...) {
   tryCatch(get(f, mode = "function")(...), error = function(e) default)
 }
 NC_ON <- load_module("new_creatures.R") && "Swatodile" %in% names(species)   # New creatures: Swatodile and Chargeback (new_creatures.R), after type_matchups.R and weight_room.R
+CS_ON <- load_module("creature_sprites.R") && exists("CS_SPRITES")   # Pixel art for the 7 new creatures (creature_sprites.R), after gameboy_battle.R and new_creatures.R
+NE_ON <- load_module("creature_evolutions.R") && exists("NE_SPRITES")   # Bigger evolved looks for the 7 new creatures (creature_evolutions.R), after creature_sprites.R and evolutions.R
 RT_ON <- load_module("roaming_trainers.R") && exists("rt_server")   # Living world stage 2: roaming trainers (roaming_trainers.R)
 PC_ON <- load_module("pickup_crews.R") && exists("pc_server")   # Wild 2v2 pickup crews (pickup_crews.R), after living_world.R
 # Call a roaming_trainers.R helper if it loaded. If it didn't, or the helper errors, nobody roams.
@@ -1956,7 +1960,14 @@ cc_hook <- function(f, ...) {
 }
 # Indoor gyms, open in the rain (after living_world.R and league.R)
 RC_ON <- load_module("rec_center.R") && exists("rc_server")         # Rookie Town Rec Center (rec_center.R)
-HS_ON <- load_module("high_school_gym.R") && exists("hs_server")    # Riverside high school gym (high_school_gym.R)
+HSG_ON <- load_module("high_school_gym.R") && exists("hsg_server")  # Riverside high school gym (high_school_gym.R)
+R3_ON <- load_module("route3.R") && exists("r3_server")           # Route 3, the lakeside boardwalk (route3.R), after living_world.R and roaming_trainers.R
+R4_ON <- load_module("route4.R") && exists("r4_server")           # Route 4, the road to Champions City (route4.R), after route3.R
+AR_ON <- load_module("ai_rival.R") && exists("ar_pick_off")       # AI rival brain (ai_rival.R), Champion Echo's brain, before champions_city.R
+CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions City, Summit Arena and the Champions Gauntlet (champions_city.R), after route4.R
+WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
+PD_ON <- load_module("played_today.R") && exists("pd_quiet")     # Trainers you played today don't call you out again until tomorrow (played_today.R)
+HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2331,6 +2342,7 @@ server <- function(input, output, session) {
     HTML(lw_call("lw_map_svg", svg, svg, rv$map, rv$pos, rv))   # night and rain (living_world.R)
   })
   if (LW_ON) lw_server(input, output, rv)   # living_world.R
+  if (LV_ON) lv_server(input, output, rv, session)   # live_weather.R
   if (TA_ON) ta_server(input, output, rv)   # trophies.R
   if (RT_ON) rt_server(input, output, rv)   # roaming_trainers.R
   if (GP_ON) gp_server(input, output, rv)   # game_plan.R
@@ -2343,7 +2355,8 @@ server <- function(input, output, session) {
     if (!is.null(rv$dlg_action)) {
       yes <- switch(rv$dlg_action, lab = "Pick my creature", center = "Open my squad",
                     duo = "Run the 2v2", duo_rematch = "Run it back",
-                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", roam = "Let's run it", drills = "Run drills", "Yes")
+                    shop = "Let's shop", rae = "Let's run it", trainer = "Let's run it", roam = "Let's run it", drills = "Run drills",
+                  horse = "Let's play HORSE", "Yes")   # horse: horse.R
       btns <- div(actionButton("choice_yes", yes), actionButton("choice_no", "Not now", class = "btn-quiet"))
     }
     div(class = "dialog", rv$dialog, btns)
@@ -2352,6 +2365,8 @@ server <- function(input, output, session) {
   is_beaten <- function(t) t %in% rv$player$beaten
 
   talk_rae <- function() {
+    shut <- lw_call("lw_court_closed_line", NULL, rv, "N")   # rain or snow sent Rae indoors (living_world.R)
+    if (!is.null(shut)) { say(shut); return() }
     if (is.null(rv$player)) {
       say("Rookie Rae: You don't even have a creature yet! Go see Professor Hoops in the coach lab.")
     } else {
@@ -2364,6 +2379,7 @@ server <- function(input, output, session) {
     shut <- lw_call("lw_trainer_closed", NULL, rv, t)   # gym closed for the night (living_world.R)
     if (!is.null(shut)) { say(shut); return() }
     if (is_beaten(t)) {
+      if (HS_ON && hs_offer(rv, t, say)) return()   # some beaten trainers ask for HORSE (horse.R)
       say(if (isTRUE(tr$leader)) tr$after else sprintf("%s: %s", tr$name, tr$win))
     } else if (!is.null(tr$requires) && !all(tr$requires %in% rv$player$beaten)) {
       say(tr$not_ready)
@@ -2397,6 +2413,7 @@ server <- function(input, output, session) {
       if (is.null(TRAINERS[[t]]$dir)) next
       tp <- which(M == t, arr.ind = TRUE)
       if (!nrow(tp) || is_beaten(t)) next
+      if (PD_ON && isTRUE(tryCatch(pd_quiet(rv, t), error = function(e) FALSE))) next   # played today: talk to them for a rematch (played_today.R)
       cell <- c(tp[1, 1], tp[1, 2])
       for (k in 1:5) {
         cell <- cell + TRAINERS[[t]]$dir
@@ -2502,7 +2519,11 @@ server <- function(input, output, session) {
   })
   observeEvent(input$choice_no, { rv$pending_trainer <- NULL; rt_call("rt_not_now", NULL, rv); say("") })   # rt: roaming_trainers.R
   if (RC_ON) rc_server(input, output, rv)   # rec_center.R
-  if (HS_ON) hs_server(input, output, rv)   # high_school_gym.R
+  if (HSG_ON) hsg_server(input, output, rv)   # high_school_gym.R
+  if (R3_ON) r3_server(input, output, rv)   # route3.R
+  if (R4_ON) r4_server(input, output, rv)   # route4.R
+  if (WH_ON) wh_server(input, output, rv)   # warehouse.R
+  if (HS_ON) hs_server(input, output, rv)   # HORSE challenges (horse.R)
 
   # ---- Gear shop ----
   output$shop_list <- renderUI({
@@ -2719,6 +2740,7 @@ server <- function(input, output, session) {
   }
   observeEvent(input$find, start_battle())
   if (LQ_ON) lq_server(input, output, rv, start_battle)   # the legend at midnight (legend_quest.R)
+  if (CH_ON) ch_server(input, output, rv, start_battle)   # the Champions Gauntlet (champions_city.R)
   # League season and playoffs (league.R): it starts league games with start_battle()
   if (LG_ON) lg_server(input, output, rv, start_battle, save_game)
   if (DN_ON) dn_server(input, output, rv)   # draft night (draft_night.R)
@@ -2842,6 +2864,7 @@ server <- function(input, output, session) {
       if (!had && isTRUE(p$rival$active))
         lines <- c(sprintf("%s: \"I won't forget this.\" %s is now your RIVAL. Watch the tall grass.", rv$opponent, rv$opponent), lines)
     }
+    if (PD_ON && !is.null(rv$opponent_id)) p <- tryCatch(pd_mark(rv, p, rv$opponent_id), error = function(e) p)   # played today (played_today.R)
     ra <- rt_call("rt_after", list(p = p, lines = character(0)), rv, p, won)   # a roaming trainer's game (roaming_trainers.R)
     p <- ra$p; lines <- c(ra$lines, lines)
     if (AG_ON) { ag <- tryCatch(ag_after(p, rv$opponent, won, isTRUE(rv$is_rival) || isTRUE(LG_ON && lg_active(rv))), error = function(e) list(p = p, lines = character(0))); p <- ag$p; lines <- c(ag$lines, lines) }   # ai_grudges.R

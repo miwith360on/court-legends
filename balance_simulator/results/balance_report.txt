@@ -1,0 +1,101 @@
+Court Legends balance report
+Run: 2026-12-31 14:00, 76,560 games and 1,134,000 single possessions, 20.1 minutes, seed 2027
+Creatures: 14. Levels: 5, 15, 30. Games to 11, both sides the game's own CPU at the same level.
+Average game: 26 possessions. Draws (no winner by 300 possessions): 0%.
+Type wheel: the creature with the type edge won 71% of 8,400 games.
+
+== Flags ==
+TOO STRONG creature: Swatodile wins 61% of its games (range 59%-62%).
+TOO STRONG creature: Chargeback wins 62% of its games (range 61%-64%).
+TOO STRONG creature: Slidewing wins 58% of its games (range 57%-60%).
+TOO STRONG creature: Eclipsaur wins 77% of its games (range 75%-78%). It's the legend from the legend quest, so this may be on purpose.
+TOO STRONG defense: always using Block beats the smart CPU 60% of the time.
+STRONG move: Box Out's Hook Shot scores 55% more per try than its best basic move.
+STRONG move: Chargeback's Hook Shot scores 36% more per try than its best basic move.
+STRONG move: Dunkadon's Hook Shot scores 17% more per try than its best basic move.
+STRONG move: Glasshog's Hook Shot scores 42% more per try than its best basic move.
+STRONG move: Swatodile's Hook Shot scores 47% more per try than its best basic move.
+NO COUNTER: Hook Shot beats the best basic move even against the defense that stops it best, for 5 of 14 creatures.
+ONE-SIDED matchup: Eclipsaur beats Blazehoop 87% of the time.
+ONE-SIDED matchup: Chargeback beats Zoomander 88% of the time.
+ONE-SIDED matchup: Box Out beats Zoomander 87% of the time.
+ONE-SIDED matchup: Eclipsaur beats Zoomander 87% of the time.
+TOO WEAK creature: Blazehoop wins only 36% of its games.
+TOO WEAK creature: Swishtail wins only 37% of its games.
+TOO WEAK creature: Zoomander wins only 33% of its games.
+TOO WEAK creature: Twisterhoop wins only 37% of its games.
+
+== Creature win rates (all levels) ==
+Eclipsaur    none   77%  (Lv 5: 90%, 15: 80%, 30: 60%)
+Chargeback   Earth  62%  (Lv 5: 59%, 15: 63%, 30: 63%)
+Swatodile    Water  61%  (Lv 5: 57%, 15: 61%, 30: 64%)
+Slidewing    Ice    58%  (Lv 5: 56%, 15: 59%, 30: 60%)
+Glasshog     Ice    54%  (Lv 5: 53%, 15: 53%, 30: 57%)
+Dunkadon     Earth  53%  (Lv 5: 52%, 15: 52%, 30: 54%)
+Box Out      Earth  52%  (Lv 5: 52%, 15: 51%, 30: 54%)
+Roodunk      Volt   48%  (Lv 5: 46%, 15: 48%, 30: 49%)
+Nightswipe   Fire   47%  (Lv 5: 47%, 15: 45%, 30: 49%)
+Rimrattler   Water  46%  (Lv 5: 45%, 15: 46%, 30: 47%)
+Swishtail    Wind   37%  (Lv 5: 36%, 15: 37%, 30: 37%)
+Twisterhoop  Wind   37%  (Lv 5: 39%, 15: 37%, 30: 34%)
+Blazehoop    Fire   36%  (Lv 5: 37%, 15: 36%, 30: 36%)
+Zoomander    Volt   33%  (Lv 5: 31%, 15: 33%, 30: 34%)
+
+== One-move and one-defense tests (Lv 15, vs the smart CPU, same creature) ==
+Offense  Jumper                 39%
+Offense  Three                  25%
+Offense  Drive                  46%
+Offense  Floater                54%
+Offense  Hook Shot              53%
+Offense  Fadeaway               30%
+Offense  Step-Back Three        21%
+Offense  Pump Fake              54%
+Defense  Contest                42%
+Defense  Block                  60%
+Defense  Steal                  28%
+Defense  Super Blocks           53%
+Defense  Super Steals           48%
+Defense  No Easy Buckets        51%
+Defense  Cold Front             49%
+Defense  Rebounding King        48%
+
+== Signature moves: points per try vs Contest, Block and Steal, Lv 15 ==
+Zoomander    Blur Step      1.67
+Nightswipe   Shadow Step    1.65
+Swishtail    Ankle Breaker  1.58
+Twisterhoop  Cyclone Spin   1.51
+Slidewing    Ice Slide      1.47
+Roodunk      Pouch Slam     1.45
+Blazehoop    Deep Three     1.41
+Swatodile    Death Roll     1.33
+Glasshog     Putback Slam   1.33
+Chargeback   Bulldoze       1.32
+Box Out      Crate Crash    1.31
+Eclipsaur    Moonshot       1.28
+Rimrattler   Bank Shot      1.21
+Dunkadon     Posterizer     1.19
+
+== Moves: points per try vs the CPU's usual defenses, Lv 15, averaged over creatures ==
+Sig              1.41 points per try (+28% vs each creature's best basic move)
+Pump Fake        1.12 points per try (+1% vs each creature's best basic move)
+Hook Shot        1.09 points per try (+2% vs each creature's best basic move)
+Drive            1.07 points per try (-4% vs each creature's best basic move)
+Floater          1.06 points per try (-4% vs each creature's best basic move)
+Fadeaway         0.96 points per try (-13% vs each creature's best basic move)
+Step-Back Three  0.96 points per try (-14% vs each creature's best basic move)
+Three            0.96 points per try (-14% vs each creature's best basic move)
+Jumper           0.94 points per try (-15% vs each creature's best basic move)
+
+== What-if (simulator copy only, the game is unchanged) ==
+Swatodile, defense: as is 60%, -5 56%, -10 50%
+Chargeback, defense: as is 62%, -5 56%, -10 50%
+Slidewing, speed: as is 61%, -5 48%, -10 48%
+Eclipsaur, shooting: as is 77%, -5 77%, -10 75%
+
+== What-if for flagged moves and defenses (always using it vs the smart CPU) ==
+Block: as is 61%; Block's shot penalties x0.8: 56%; Block's shot penalties x0.6: 54%
+
+Flag lines (change BS_FLAG in balance_sim.R): creature strong >= 58% overall or >= 65% at one level,
+weak <= 42%, matchup >= 85%, one-move or one-defense >= 58% vs the CPU, learned move +15% per try,
+ signature move +25% over the middle signature.
+A flag needs the whole 95% range on the same side of 50% for win rates.
