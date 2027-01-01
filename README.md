@@ -45,7 +45,7 @@ Everybody. It's easy to pick up and goes as deep as you want. A kid can just wal
 
 ## Features
 
-- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2 and Riverside, with tall grass for wild battles.
+- **Overworld:** Rookie Town, Route 1, Blacktop City, Route 2, Riverside, Route 3 (the lakeside boardwalk), Route 4 (the road to Champions City, behind a checkpoint that needs both badges, with the Warehouse by the road) and Champions City (Summit Arena for the third badge, then the Champions Gauntlet), with tall grass for wild battles.
 - **Turn-based basketball:** Jumper, Three, Drive and signature moves on offense; Contest, Block and Steal on defense. Rebounds and stamina matter every trip.
 - **On Fire:** hit 3 threes in a row and you get the ball again. The CPU plays by the same rule.
 - **Type matchups:** six types on a wheel (Fire > Ice > Water > Earth > Volt > Wind > Fire). Shots against a type you beat are 6% more likely to go in.
@@ -77,9 +77,17 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 
 | File | What it does |
 |---|---|
-| [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain can close outdoor courts, and maps and battles go dark at night. |
+| [`living_world.R`](living_world.R) | Day and night, gym hours and weather from the player's local clock. Night creatures come out after 8 PM, rain or snow can close outdoor courts (the real sky with `live_weather.R`), and maps and battles go dark at night. |
+| [`route3.R`](route3.R) | Route 3, the lakeside boardwalk south of Riverside: a training gym, the windy pier court, the Boardwalk Crew, Toll Bridge Tess and Bait Shop Bea's dock stand. |
+| [`route4.R`](route4.R) | Route 4, the road to Champions City: the checkpoint gate (both badges), wild creatures Lv 20 to 30 and three veteran trainers. Needs route3.R. |
+| [`champions_city.R`](champions_city.R) | Champions City: Summit Arena (Gym Leader Roar, the Lockdown Badge and the loudest crowd), the Champions Gauntlet (four games back to back, ending with Champion Echo), the credits for a new Champion, and the city's own Coach Center and Gear shop. Needs route4.R. Echo uses ai_rival.R's brain when it's there. |
+| [`warehouse.R`](warehouse.R) | The Warehouse on Route 4: a dim indoor gym where every steal try is easier, for both sides. Pickpocket Pia, Forklift Frank and Night Shift Nyla run it. Concrete floor, gym hours. Needs route4.R. |
 | [`roaming_trainers.R`](roaming_trainers.R) | Trainers move between towns and routes, challenge you and play each other. The Coach Center news board catches you up. |
 | [`gameboy_battle.R`](gameboy_battle.R) | The handheld-style 1v1 and 2v2 battle screens, with pixel sprites, stamina bars and a night palette. |
+| [`creature_sprites.R`](creature_sprites.R) | Game Boy pixel art for the seven new creatures: Swatodile's croc scutes and tail, Chargeback's rhino horn, Roodunk's ears and pouch, Slidewing's flippers, Twisterhoop's wind tail, Nightswipe's fox ears and tail, and Box Out sitting in its cardboard box. Needs new_creatures.R. |
+| [`creature_evolutions.R`](creature_evolutions.R) | A bigger look for every evolved form of the seven new creatures (Lv 10 and Lv 25): a bigger ball and a bigger giveaway, like a longer horn, taller ears, a slatted crate and then a vault. Needs evolutions.R, new_creatures.R and creature_sprites.R. |
+| [`horse.R`](horse.R) | HORSE challenges: Swish Sam and Range Rita (once beaten), Gym Leader Splash (once you have the Shooting Badge) and the roaming Wanderin' Wren ask for HORSE. Call a trick shot (bank shot, no-look, behind the backboard, corner three, reverse layup); make it and they must match it or take a letter. Same odds and rules for the CPU. Win for a free rare item, one per trainer per day. |
+| [`live_weather.R`](live_weather.R) | Live weather: the real sky where the player is. The game asks once for the player's location (or a city or ZIP code) and keeps the choice in the save; Change on the weather bar asks again. OpenWeather first (key in the `OPENWEATHER_API_KEY` environment variable, set in a `.Renviron` next to app.R that never goes to GitHub), Open-Meteo if there's no key or it fails, dry if both fail. Real rain closes the outdoor courts; real snow turns the outdoor maps white, closes the courts and sends everyone to the indoor gyms. Checked every 30 minutes. |
 | [`league.R`](league.R) | The 10-week season, standings and top-four playoffs. |
 | [`on_fire.R`](on_fire.R) | On Fire: three threes in a row gets the ball again. |
 | [`type_matchups.R`](type_matchups.R) | The six-type wheel and the 6% shot edge. |
@@ -97,6 +105,12 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 | [`daily_rare_item.R`](daily_rare_item.R) | The gear shop's quick-buy Gatorade and daily rare item. |
 | [`hall_of_fame.R`](hall_of_fame.R) | Career stats per creature and retired-jersey banners. |
 
+### Tools (run on a laptop, not part of the game)
+
+| Folder | What it does |
+|---|---|
+| [`balance_simulator/`](balance_simulator/) | The balance simulator. `Rscript balance_simulator/balance_sim.R` loads the real game rules and plays tens of thousands of games: every creature against every other at Lv 5, 15 and 30, every move against every defense, and one-move tests against the smart CPU. It flags anything too strong and writes a report, tables and charts to `balance_simulator/results/`. It only reports and never changes a number in the game. Kept out of the shinyapps.io upload by `.rscignore`. |
+
 [`screenshots/`](screenshots/) holds the gameplay captures. Older shots of [Blacktop City](blacktop-city.png), [Riverside](riverside.png) and [Riverside Gym](riverside-gym.png) are still in the repo.
 
 ## Under the hood
@@ -105,7 +119,7 @@ Start with [`app.R`](app.R) to run the game. It connects the maps, basketball ru
 - Every shot is a probability built from the two creatures' stats, then rolled with `runif()`.
 - Game state lives in Shiny `reactiveValues`; saves use `saveRDS()` plus cloud sync.
 - New features plug in by wrapping core functions, so each module can be added or removed on its own.
-- Balance is checked by simulating games in R. For example, the XP curve was flattened in v1.17 after the numbers showed Lv 25 took about 490 wins. It now takes about 175.
+- Balance is checked by simulating games in R (`balance_simulator/`). For example, the XP curve was flattened in v1.17 after the numbers showed Lv 25 took about 490 wins. It now takes about 175.
 
 ## Roadmap
 

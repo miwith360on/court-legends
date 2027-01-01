@@ -2,3 +2,6 @@ court_legends_save.rds
 .Rhistory
 .RData
 .Rproj.user/
+
+# Secret keys (OPENWEATHER_API_KEY) stay on the laptop
+.Renviron
