@@ -1,16 +1,14 @@
 Court Legends balance report
-Run: 2027-01-01 05:45, 63,240 games and 1,134,000 single possessions, 12.9 minutes, seed 2027
+Run: 2027-01-01 06:38, 63,240 games and 1,134,000 single possessions, 14.6 minutes, seed 2027
 Creatures: 14. Levels: 5, 15, 30. Games to 11, both sides the game's own CPU at the same level.
 Average game: 25 possessions. Draws (no winner by 300 possessions): 0%.
 Type wheel: the creature with the type edge won 71% of 8,400 games.
 
 == Flags ==
 TOO STRONG creature: Eclipsaur wins 79% of its games (range 77%-80%). It's the legend from the legend quest, so this may be on purpose.
-STRONG move: Box Out's Hook Shot scores 50% more per try than its best basic move.
-STRONG move: Chargeback's Hook Shot scores 24% more per try than its best basic move.
-STRONG move: Glasshog's Hook Shot scores 41% more per try than its best basic move.
-STRONG move: Swatodile's Hook Shot scores 38% more per try than its best basic move.
-NO COUNTER: Hook Shot beats the best basic move even against the defense that stops it best, for 5 of 14 creatures.
+STRONG move: Box Out's Hook Shot scores 27% more per try than its best basic move.
+STRONG move: Glasshog's Hook Shot scores 17% more per try than its best basic move.
+NO COUNTER: Hook Shot beats the best basic move even against the defense that stops it best, for 1 of 14 creatures.
 ONE-SIDED matchup: Glasshog beats Rimrattler 86% of the time.
 ONE-SIDED matchup: Eclipsaur beats Twisterhoop 85% of the time.
 TOO WEAK creature: Blazehoop wins only 37% of its games.
@@ -39,7 +37,7 @@ Offense  Jumper                 38%
 Offense  Three                  24%
 Offense  Drive                  46%
 Offense  Floater                56%
-Offense  Hook Shot              52%
+Offense  Hook Shot              33%
 Offense  Fadeaway               29%
 Offense  Step-Back Three        21%
 Offense  Pump Fake              57%
@@ -47,37 +45,37 @@ Defense  Contest                45%
 Defense  Block                  55%
 Defense  Steal                  29%
 Defense  Super Blocks           55%
-Defense  Super Steals           47%
+Defense  Super Steals           46%
 Defense  No Easy Buckets        52%
 Defense  Cold Front             49%
 Defense  Rebounding King        47%
 
 == Signature moves: points per try vs Contest, Block and Steal, Lv 15 ==
-Zoomander    Blur Step      1.69
+Zoomander    Blur Step      1.68
 Nightswipe   Shadow Step    1.67
-Swishtail    Ankle Breaker  1.59
-Twisterhoop  Cyclone Spin   1.53
+Swishtail    Ankle Breaker  1.60
+Twisterhoop  Cyclone Spin   1.51
 Roodunk      Pouch Slam     1.47
-Blazehoop    Deep Three     1.46
-Slidewing    Ice Slide      1.45
-Glasshog     Putback Slam   1.35
-Eclipsaur    Moonshot       1.32
-Box Out      Crate Crash    1.32
-Swatodile    Death Roll     1.27
-Chargeback   Bulldoze       1.24
-Rimrattler   Bank Shot      1.22
-Dunkadon     Posterizer     1.21
+Slidewing    Ice Slide      1.46
+Blazehoop    Deep Three     1.44
+Glasshog     Putback Slam   1.33
+Box Out      Crate Crash    1.30
+Eclipsaur    Moonshot       1.29
+Swatodile    Death Roll     1.26
+Chargeback   Bulldoze       1.26
+Rimrattler   Bank Shot      1.23
+Dunkadon     Posterizer     1.20
 
 == Moves: points per try vs the CPU's usual defenses, Lv 15, averaged over creatures ==
 Sig              1.41 points per try (+23% vs each creature's best basic move)
-Pump Fake        1.16 points per try (+0% vs each creature's best basic move)
+Pump Fake        1.16 points per try (+1% vs each creature's best basic move)
 Drive            1.11 points per try (-4% vs each creature's best basic move)
-Hook Shot        1.11 points per try (-0% vs each creature's best basic move)
-Floater          1.11 points per try (-4% vs each creature's best basic move)
-Step-Back Three  0.99 points per try (-14% vs each creature's best basic move)
-Three            0.99 points per try (-14% vs each creature's best basic move)
-Fadeaway         0.99 points per try (-14% vs each creature's best basic move)
-Jumper           0.97 points per try (-16% vs each creature's best basic move)
+Floater          1.10 points per try (-4% vs each creature's best basic move)
+Step-Back Three  0.98 points per try (-15% vs each creature's best basic move)
+Fadeaway         0.98 points per try (-15% vs each creature's best basic move)
+Three            0.97 points per try (-16% vs each creature's best basic move)
+Jumper           0.96 points per try (-16% vs each creature's best basic move)
+Hook Shot        0.87 points per try (-21% vs each creature's best basic move)
 
 == What-if (simulator copy only, the game is unchanged) ==
 Eclipsaur, shooting: as is 79%, -5 78%, -10 77%

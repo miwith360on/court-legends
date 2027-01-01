@@ -38,7 +38,7 @@ LO_MOVES <- list(
   Floater = list(like = "Drive", stat = "speed", base = 0.50, pts = 2, cost = 12,
                  vs = list(Block = 0.12),
                  desc = "Soft shot over a big man. Shot blockers have a harder time with it."),
-  `Hook Shot` = list(like = "Jumper", stat = "defense", base = 0.50, pts = 2, cost = 12,
+  `Hook Shot` = list(like = "Jumper", stat = "defense", base = 0.36, pts = 2, cost = 12,   # base 0.50 -> 0.36 (balance simulator, Jan 1 2027)
                  vs = list(Block = 0.08),
                  desc = "Post move that runs on your defense stat. Good for bigs."),
   Fadeaway = list(like = "Jumper", stat = "shooting", base = 0.46, pts = 2, cost = 14,
