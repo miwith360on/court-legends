@@ -1968,6 +1968,7 @@ CH_ON <- load_module("champions_city.R") && exists("ch_server")   # Champions Ci
 WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehouse on Route 4, dim lights and easier steals (warehouse.R), after route4.R
 PD_ON <- load_module("played_today.R") && exists("pd_quiet")     # Trainers you played today don't call you out again until tomorrow (played_today.R)
 HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
+WP_ON <- load_module("win_probability.R") && exists("wp_server") && exists("wp_slot")   # Live win chance bar on every battle (win_probability.R), after every module that changes the battle rules
 
 server <- function(input, output, session) {
   credits_server(input)
@@ -2284,8 +2285,9 @@ server <- function(input, output, session) {
       cc_ui("cc", starter = is.null(isolate(rv$player)), init = cc_init(isolate(rv$player), isolate(rv$cc_respec)))
 
     } else if (rv$stage == "duo") {
-      if (GB_ON && gb_on(rv)) return(gb_screen_2v2())
+      if (GB_ON && gb_on(rv)) return(tagList(if (WP_ON) wp_slot(gb = TRUE), gb_screen_2v2()))
       tagList(
+        if (WP_ON) wp_slot(),   # win chance bar (win_probability.R)
         uiOutput("duo_banner"),
         uiOutput("duo_cards"),
         uiOutput("duo_controls"),
@@ -2304,8 +2306,9 @@ server <- function(input, output, session) {
       )
 
     } else {
-      if (GB_ON && gb_on(rv)) return(gb_screen_1v1(isolate(rv$player)))
+      if (GB_ON && gb_on(rv)) return(tagList(if (WP_ON) wp_slot(gb = TRUE), gb_screen_1v1(isolate(rv$player))))
       tagList(
+        if (WP_ON) wp_slot(),   # win chance bar (win_probability.R)
         uiOutput("boss_banner"),
         uiOutput("cards"),
         uiOutput("phase_css"),
@@ -2981,6 +2984,7 @@ server <- function(input, output, session) {
 
   # Game Boy battle look (gameboy_battle.R)
   if (GB_ON) gb_server(input, output, rv, team_pts, DUO_TARGET)
+  if (WP_ON) wp_server(input, output, rv, team_pts, DUO_TARGET)   # live win chance bar (win_probability.R)
   if (CT_ON) ct_server(input, output, rv)   # court types (court_types.R)
   # Evolutions (evolutions.R)
   if (EV_ON) evo_server(input, output, rv, save_game)
