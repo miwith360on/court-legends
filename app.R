@@ -1839,7 +1839,9 @@ stats_panel <- function(p) {
                div(class = "cls-kicker", "Player stats"),
                div(class = "cls-muted", "Pick your first creature in the coach lab to see your stats.")))
   }
-  tagList(st_header(p), st_attributes(p), st_progress(p), st_squad(p), st_rivals(p))
+  tagList(st_header(p), st_attributes(p), st_progress(p), st_squad(p),
+          if (isTRUE(get0("SH_ON", ifnotfound = FALSE))) tryCatch(sh_card(p), error = function(e) NULL),   # shot charts (shot_charts.R)
+          st_rivals(p))
 }
 
 # ---- Look -----------------------------------------------------------------
@@ -1969,6 +1971,7 @@ WH_ON <- load_module("warehouse.R") && exists("wh_server")        # the Warehous
 PD_ON <- load_module("played_today.R") && exists("pd_quiet")     # Trainers you played today don't call you out again until tomorrow (played_today.R)
 HS_ON <- load_module("horse.R") && exists("hs_server")           # HORSE challenges with some trainers (horse.R), after roaming_trainers.R and daily_rare_item.R
 WP_ON <- load_module("win_probability.R") && exists("wp_server") && exists("wp_slot")   # Live win chance bar on every battle (win_probability.R), after every module that changes the battle rules
+SH_ON <- load_module("shot_charts.R") && exists("sh_card")   # Shot charts per creature on Player Stats (shot_charts.R), after every module that changes the battle rules
 MP_ON <- load_module("multiplayer.R") && exists("mp_server") && exists("mp_ui")   # Online 1v1 with a room code (multiplayer.R), last, so online games use every battle rule
 
 server <- function(input, output, session) {
