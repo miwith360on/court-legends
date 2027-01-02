@@ -1,0 +1,4 @@
+"strategy","scale","change","games","win_rate"
+"Block",1,"as is",2100,0.605238095238095
+"Block",0.5,"Block's shot penalties x0.8",2100,0.562857142857143
+"Block",0,"Block's shot penalties x0.6",2100,0.537142857142857
